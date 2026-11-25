@@ -22,7 +22,9 @@ def get_base_image_description(os_type, model_type, desc_type):
     desc = env.BASE_IMAGE_SHORT_DESC_TEMPLATES[desc_type].format(
             os_type=os_type_label,
             board_models=board_models_label)
-    if desc_type == 'long':
+    if desc_type == 'short':
+        desc += env.BASE_IMAGE_SHORT_DESC_SUFFIXES.get(f"{os_type}.{model_type}", "")
+    else:
         desc += env.BASE_IMAGE_LONG_DESC_NOTES.get(f"{os_type}.{model_type}", "")
     return desc
 

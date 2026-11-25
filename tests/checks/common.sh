@@ -1,5 +1,6 @@
 # Generic checks, run on the node by tests/smoke.sh.
-# This is a POSIX sh script (it must work on debian, alpine and openwrt).
+# This is a POSIX sh script (it must work on debian, alpine, openwrt and
+# freebsd).
 # Variable SMOKE_NETSETUP is set by tests/smoke.sh (LAN or NAT).
 # Image-specific checks (tests/checks/<image>.sh) are appended to this
 # script, so they can use the functions below. They must not print
@@ -36,20 +37,42 @@ then
 fi
 smoke_info "kernel: $(uname -rm)"
 
+# mounted filesystems, in fstab format (freebsd has no /proc/mounts)
+smoke_mounts() {
+    if [ -r /proc/mounts ]
+    then
+        cat /proc/mounts
+    else
+        mount -p
+    fi
+}
+
 # network root filesystem (nfs or nbfs, possibly below an overlay)
-SMOKE_NETFS="$(awk '$3 ~ /^(nfs|nfs4|nbfs|fuse\.nbfs)$/ { print $1 " on " $2 " (" $3 ")"; exit }' \
-                  /proc/mounts)"
+SMOKE_NETFS="$(smoke_mounts | \
+    awk '$3 ~ /^(nfs|nfs4|nbfs|fuse\.nbfs)$/ { print $1 " on " $2 " (" $3 ")"; exit }')"
 check "network root filesystem" "[ -n '$SMOKE_NETFS' ] && echo '$SMOKE_NETFS'"
 
 # walt server
 SMOKE_SERVER="$(echo "$SMOKE_NETFS" | sed -n 's/^\([0-9.]*\):.*/\1/p')"
-if [ -z "$SMOKE_SERVER" ]
+if [ -z "$SMOKE_SERVER" ] && [ -r /proc/cmdline ]
 then
     SMOKE_SERVER="$(tr ' ' '\n' < /proc/cmdline | \
                     sed -n 's/^walt.server.ip=//p')"
 fi
+if [ -z "$SMOKE_SERVER" ] && [ -r /bin/walt-env ]
+then
+    SMOKE_SERVER="$(. /bin/walt-env; echo "$walt_server_ip")"
+fi
+# ping timeout: -W is in milliseconds on freebsd, which uses -t instead
+if [ "$(uname -s)" = "FreeBSD" ]
+then
+    SMOKE_PING_TIMEOUT="-t 2"
+else
+    SMOKE_PING_TIMEOUT="-W 2"
+fi
 check "walt server ping" "[ -n '$SMOKE_SERVER' ] && \
-            ping -c 1 -W 2 '$SMOKE_SERVER' >/dev/null && echo '$SMOKE_SERVER'"
+            ping -c 1 $SMOKE_PING_TIMEOUT '$SMOKE_SERVER' >/dev/null && \
+            echo '$SMOKE_SERVER'"
 
 # the clock is synchronized with the server at bootup
 check "clock" "[ \$(date +%Y) -ge 2025 ] && date"
