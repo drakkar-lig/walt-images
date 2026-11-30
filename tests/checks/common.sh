@@ -41,6 +41,16 @@ SMOKE_NETFS="$(awk '$3 ~ /^(nfs|nfs4|nbfs|fuse\.nbfs)$/ { print $1 " on " $2 " (
                   /proc/mounts)"
 check "network root filesystem" "[ -n '$SMOKE_NETFS' ] && echo '$SMOKE_NETFS'"
 
+# images with the nbfs kernel client (DKMS sources) must use it on nbfs
+if ls -d /usr/src/nbfs-* >/dev/null 2>&1 && echo "$SMOKE_NETFS" | grep -q nbfs
+then
+    check "nbfs kernel client" \
+        "echo '$SMOKE_NETFS' | grep -q '(nbfs)' && grep '^nbfs ' /proc/modules"
+    # a lost connection reboots the node (see scripts/walt)
+    check "nbfs errors=panic" \
+        "awk '\$3 == \"nbfs\" { print \$4 }' /proc/mounts | grep -o 'errors=panic'"
+fi
+
 # walt server
 SMOKE_SERVER="$(echo "$SMOKE_NETFS" | sed -n 's/^\([0-9.]*\):.*/\1/p')"
 if [ -z "$SMOKE_SERVER" ]

@@ -36,6 +36,27 @@ built first. Run `make` (or build the base image first) to rebuild it.
 The versions of some external software installed in the images (k3s,
 RTKBase) are pinned in `env.py` (`PINNED_VERSIONS`).
 
+## nbfs clients
+
+Images `pc-x86-64-debian` and `rpi64-debian` mount their root filesystem
+with the nbfs kernel client. Its sources (GPL-2.0-or-later) are in overlay
+`nbfs-dkms`, as archive `/root/nbfs-kernel-client.tar.gz`: `customize.sh`
+extracts it as `/usr/src/nbfs-<version>`, builds the module with DKMS for
+each kernel of the image, and the initramfs loads it (see `hooks/walt`).
+These images declare the nbfs feature `nbfs-251126`, the one of WalT
+servers supporting this client. The root is mounted with option
+`errors=panic` (see `scripts/walt`): when the nbfs connection is lost
+(e.g. the server restarted nbfsd), the kernel panics and the node reboots
+(kernel parameter `panic=`). The other images use the fuse client,
+`mount.nbfs` (overlays `mount.nbfs.<arch>`).
+
+To update the kernel client, replace the archive with the one built by
+`make tarball-kernel-client` (nbfs repository):
+```
+$ make -C <nbfs-repo> tarball-kernel-client
+$ cp <nbfs-repo>/out/packages/nbfs-kernel-client.tar.gz overlays/nbfs-dkms/root/
+```
+
 ## Image architecture
 
 The images built for ARM boards (Raspberry Pi, NanoPi) declare platform
