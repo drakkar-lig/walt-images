@@ -122,6 +122,36 @@ fi
 # restore diverted file
 [ -e "/etc/default/lldpd.new" ] && mv /etc/default/lldpd.new /etc/default/lldpd
 
+# nbfs kernel client: the images with the archive of its DKMS sources
+# (overlay nbfs-dkms) extract it as /usr/src/nbfs-<version> and build it
+# for each kernel; this tree and the headers metapackage let DKMS rebuild
+# it for a kernel installed later. Their initramfs mounts the root with it
+# instead of the fuse client (see hooks/walt), and they declare the nbfs
+# feature of the servers supporting this client.
+nbfs_archive="/root/nbfs-kernel-client.tar.gz"
+if [ -e "$nbfs_archive" ]
+then
+    tar -xzf "$nbfs_archive" -C /usr/src --no-same-owner
+    rm "$nbfs_archive"
+    nbfs_src="$(ls -d /usr/src/nbfs-*)"
+    case "$image_kind" in
+        "pc-x86-64")
+            nbfs_headers="linux-headers-amd64" ;;
+        *)  # rpi64: headers already in $PACKAGES
+            nbfs_headers="" ;;
+    esac
+    install_packages --no-install-recommends dkms $nbfs_headers
+    for kversion in $(ls /lib/modules)
+    do
+        dkms install "nbfs/${nbfs_src#/usr/src/nbfs-}" -k "$kversion"
+    done
+    # DKMS signs the modules with a key it generates: remove it, since
+    # all the nodes booting the image would share this private key
+    rm -f /var/lib/dkms/mok.key /var/lib/dkms/mok.pub
+    sed -i -E 's/"nbfs-[0-9]+"/"nbfs-251126"/' /etc/walt/image.spec
+    grep -q '"nbfs-251126"' /etc/walt/image.spec
+fi
+
 # do this early (but we need wget) because it sometimes fails
 # (e.g., "429 Too Many Requests" errors)
 cd /tmp

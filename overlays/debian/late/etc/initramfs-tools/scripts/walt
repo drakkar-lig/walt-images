@@ -122,7 +122,11 @@ walt_mount_root_impl()
     case "$proto" in
         "nbfs")
             remote_share="${NBFSROOT}"
-            mount_prog=mount.nbfs
+            if [ "${NBFS_CLIENT}" = "kernel" ]; then
+                mount_prog="mount -t nbfs"
+            else
+                mount_prog=mount.nbfs
+            fi
             ;;
         "nfs4")
             remote_share="${NFSROOT}"
@@ -139,6 +143,12 @@ walt_mount_root_impl()
         options="-o ${remote_share#*,}"
     fi
     remote_share=${remote_share%%,*}
+    # if the nbfs connection is lost, panic (and reboot, kernel parameter
+    # panic=) instead of running on a dead root filesystem; 'errors=eio'
+    # in the options of nbfsroot= overrides it
+    if [ "$proto" = "nbfs" ] && [ "${NBFS_CLIENT}" = "kernel" ]; then
+        options="-o errors=panic${options:+,${options#-o }}"
+    fi
     if [ "${remote_share#*:}" = "${remote_share}" ]; then
         remote_share="${ROOTSERVER}:${remote_share}"
     fi
@@ -182,8 +192,13 @@ walt_mount_root()
                 ;;
         esac
         done
-        # load fuse
-        modprobe fuse
+        # NBFS_CLIENT=kernel in images with the nbfs kernel client
+        # (/conf/conf.d/walt-nbfs, see hooks/walt), fuse otherwise
+        if [ "${NBFS_CLIENT}" = "kernel" ]; then
+            modprobe nbfs || echo "Failed to load the nbfs kernel module!" >&2
+        else
+            modprobe fuse
+        fi
     fi
 
     modprobe af_packet # For DHCP

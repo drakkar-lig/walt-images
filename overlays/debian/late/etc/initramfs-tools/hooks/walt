@@ -37,3 +37,19 @@ for mod in $(cat /etc/initramfs-tools/hooks/walt-*.modules)
 do
     manual_add_modules $mod
 done
+
+# nbfs kernel client: images with its sources (see customize.sh) must
+# have it built for this kernel, the initramfs then uses it (instead of
+# the fuse client)
+if ls -d /usr/src/nbfs-* >/dev/null 2>&1
+then
+    if ! modinfo -k "${version}" nbfs >/dev/null 2>&1
+    then
+        echo "E: nbfs kernel module missing for kernel ${version}" \
+             "(see 'dkms status nbfs')" >&2
+        exit 1
+    fi
+    manual_add_modules nbfs
+    mkdir -p "${DESTDIR}/conf/conf.d"
+    echo "NBFS_CLIENT=kernel" > "${DESTDIR}/conf/conf.d/walt-nbfs"
+fi
