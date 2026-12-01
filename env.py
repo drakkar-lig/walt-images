@@ -91,6 +91,11 @@ Note: this armv7 image supports Raspberry Pi models 2B, 3B and 3B+
 (see rpi64-alpine for models 3B+, 4B and 5B).""",
     'alpine.rpi64': """
 Note: this aarch64 image supports Raspberry Pi models 3B+, 4B and 5B.""",
+    'openwrt.rpi32': """
+Note: this armv7 image supports Raspberry Pi models 2B, 3B, 3B+ and 4B
+(see rpi64-openwrt for models 3B+, 4B and 5B).""",
+    'openwrt.rpi64': """
+Note: this aarch64 image supports Raspberry Pi models 3B+, 4B and 5B.""",
     'freebsd.pc-x86-64': """
 Note: this image is a prototype, and requires a WalT server >= 11.
 It was tested mostly on virtual nodes, with the default boot mode
