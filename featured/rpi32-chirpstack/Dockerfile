@@ -1,3 +1,8 @@
+# Raspberry Pi boot files built by walt-node-boot (git submodule);
+# build.py sets this argument (see get_rpi_boot_builder() there).
+ARG RPI_BOOT_BUILDER
+FROM ${RPI_BOOT_BUILDER} AS rpi-boot-files
+
 # Step 1: build the root filesystem
 # ---------------------------------
 FROM debian:trixie as chirpstack-builder
@@ -44,6 +49,13 @@ RUN ln -sf ${ENV}/files conf/files && \
     ln -sf ${ENV}/patches conf/patches && \
     cp conf/${ENV}/.config openwrt/.config
 RUN cd openwrt && quilt push -a
+
+# Like image rpi32-openwrt, models boot u-boot, and its "bootz" command
+# needs a compressed kernel image (zImage), so let the kernel build
+# generate it too.
+RUN sed -i -e 's/^KERNELNAME:=Image dtbs$/KERNELNAME:=Image zImage dtbs/' \
+        openwrt/target/linux/bcm27xx/Makefile && \
+    grep -q '^KERNELNAME:=Image zImage dtbs$' openwrt/target/linux/bcm27xx/Makefile
 
 # avoid downloading precompiled archives from ci-artifacts.rust-lang.org
 # because they remove old ones after some time, so we may get
@@ -93,84 +105,55 @@ RUN /build-files/make.sh world
 RUN [ ! -f .error_detected ]
 
 # 3. Create image root filesystem
-RUN mkdir /image-rootfs
-WORKDIR /image-rootfs
-# The result of the openwrt build is an archive <arch>-rootfs.tar.gz.
-# It contains the files contained on the 2nd partition of the generated
-# SD card image.
-# We unpack it at /image-rootfs.
-RUN tar xf /workdir/openwrt/bin/targets/bcm27xx/bcm2709/*-rootfs.tar.gz
-# Copy the various boot files (also resulting from the openwrt build)
-# to /image-rootfs/boot. Those files were not included in the rootfs
-# archive because they belong to the 1st partition of the SD card image.
-RUN mkdir -p boot && \
-    cd /workdir/openwrt/build_dir/target-*/linux-bcm27xx_bcm2709 && \
-    cp -r *.dtb COPYING.linux LICENCE.broadcom bootcode.bin \
-          fixup*.dat start*.elf vmlinux \
-          linux-*/arch/arm/boot/dts/overlays \
-          /image-rootfs/boot && \
-    for dtbf in image-*.dtb; \
-    do cp "$dtbf" "/image-rootfs/boot/${dtbf#image-}"; \
-    done && \
-    cd /workdir/openwrt/target/linux/bcm27xx/image && \
-    cp config.txt distroconfig.txt /image-rootfs/boot
-# Fetch local files we will need for OS customization
-COPY $SRC_DIR/image-files /image-files
-WORKDIR /image-rootfs/boot
-# The kernel file must be named "kernel.img"
-# (default name when not specified in config.txt)
-RUN mv vmlinux kernel.img
-# Activate serial console output for the Raspberry Pi firmware
-# (useful for debugging).
-RUN sed -i -e '/^enable_uart=1/a uart_2ndstage=1' config.txt
-# We have specific kernel command line arguments for
-# booting over NFS and running walt-init:
-RUN cp /image-files/boot/cmdline.txt .
-
-WORKDIR /image-rootfs
+# This is the same procedure as image rpi32-openwrt (see
+# base/rpi32/openwrt/Dockerfile and base/common/openwrt/README.md),
+# including the boot procedure based on u-boot.
+COPY base/common/openwrt/rootfs.sh base/common/openwrt/dev-content.tar.gz \
+     base/common/openwrt/firewall-walt-zone /build-files/
+RUN /build-files/rootfs.sh extract \
+        $(ls bin/targets/bcm27xx/bcm2709/*-rpi-2-rootfs.tar.gz)
+# These preinit scripts of the bcm27xx target restore a configuration
+# backup from the SD card after a sysupgrade. On models 2B and 3B the SD
+# card holds the WalT bootloader, and the script would mount it on /boot,
+# so we remove them.
+RUN rm /root/rootfs/lib/preinit/79_move_config \
+       /root/rootfs/lib/preinit/81_set_root_part
+COPY base/common/openwrt/rpi/install-boot-files.sh /build-files/
+RUN /build-files/install-boot-files.sh arm zImage
 # We need to tune a few things to run the OS on NFS
-# (see README-openwrt-on-nfs.md)
-RUN cp /image-files/etc/config/network etc/config/network
-# The network interface connected to walt-net is configured by the kernel
-# (ip=dhcp), so it is not declared in /etc/config/network (netifd would
-# reset it). The firewall zone 'walt' (accepting all traffic, since the
-# node must remain reachable by the server) refers to its network
-# device, which is detected at bootup by /etc/init.d/walt-net.
-# (same as image pc-x86-64-openwrt, see base/pc-x86-64/openwrt/README.md)
-COPY base/common/openwrt/firewall-walt-zone /root/
-RUN cat /root/firewall-walt-zone >> etc/config/firewall
-COPY overlays/openwrt/etc/init.d/walt-net etc/init.d/
-RUN ln -s ../init.d/walt-net etc/rc.d/S18walt-net
-COPY base/common/openwrt/dev-content.tar.gz /root/
-RUN cd /image-rootfs/dev && tar xf /root/dev-content.tar.gz
-
-# WalT needs [image]:/run to be present
-RUN mkdir -p run
-# By default chirpstack sets a hostname "chirpstack-<hexa>".
-# We want to keep the hostname provided by dhcp instead, i.e.,
-# the walt node name.
-RUN cp /image-files/etc/uci-defaults/99_set_hostname \
-       etc/uci-defaults/
-# We have to deal with the custom dropbear implementation
-# of openwrt (see comment inside), no accepting pubkey
-# at /root/.ssh/authorized_keys
-RUN cp /image-files/etc/uci-defaults/50-dropbear \
-       etc/uci-defaults/
+# (see README-openwrt-on-nfs.md): this is done by overlay openwrt.
+# This overlay also replaces the uci-defaults script of chirpstack which
+# sets a hostname "chirpstack-<hexa>": we want to keep the hostname
+# provided by the walt server instead, i.e., the walt node name.
+COPY overlays/generic overlays/openwrt overlays/rpi overlays/rpi-uboot \
+     overlays/rpi32-uboot overlays/rpi32-openwrt /root/rootfs/
+COPY --from=rpi-boot-files \
+            /opt/boot_files/cmdline.txt \
+            /opt/boot_files/config.txt \
+            /opt/boot_files/u-boot-rpi-3-b.img \
+            /opt/boot_files/u-boot-rpi-4-b.img \
+    /root/rootfs/boot/common-rpi/
+RUN sed -i -e "s/$/ u-boot:preserve_dtb/" /root/rootfs/boot/common-rpi/cmdline.txt
+RUN /build-files/rootfs.sh finalize
 # We disable the dnsmasq service OpenWRT provides, because it
 # would overwrite /etc/resolv.conf, and the node will not
 # really be an IP gateway anyway
-RUN rm etc/rc.d/S*dnsmasq
-# create node models boot directories
-RUN cd boot && ln -s . rpi-3-b-plus && ln -s . rpi-4-b
+RUN rm /root/rootfs/etc/rc.d/S*dnsmasq
+# Generate the u-boot files (start.uboot, initramfs-empty.uboot and the
+# FIT image). The scripts work on /boot, so we temporarily move the boot
+# directory of the image there.
+RUN rmdir /boot && mv /root/rootfs/boot /boot && \
+    /boot/update-boot-files.sh && \
+    mv /boot /root/rootfs/boot
 
 # Step 2: Build the final image
 # -----------------------------
-FROM --platform=linux/arm/v6 scratch
+FROM --platform=linux/arm/v7 scratch
 # specify which node models this image can handle
-LABEL walt.node.models=rpi-3-b-plus,rpi-4-b
+LABEL walt.node.models=rpi-2-b,rpi-3-b,rpi-3-b-plus,rpi-4-b
 # specify min walt server version needed
 LABEL walt.server.minversion=5
 # copy file tree prepared above
-COPY --from=chirpstack-builder /image-rootfs /
+COPY --from=chirpstack-builder /root/rootfs /
 # set an entrypoint (handy when debugging)
 ENTRYPOINT /bin/sh
