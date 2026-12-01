@@ -31,7 +31,7 @@ install_packages() {
 image_kind="$1"
 kernel_version="$2"
 
-if [ -e "/root/tap-wrap.c" ]
+if [ -e "/usr/share/walt-vpn/tap-wrap.c" ]
 then
     vpn_capable_image=1
 else
@@ -159,9 +159,9 @@ wget --tries=5 --waitretry=30 --retry-on-http-error=429,503 $EXTRACT_IKCONFIG_UR
 
 # if source is provided (for images which support WalT VPN),
 # compile tap-wrap
-if [ -e "/root/tap-wrap.c" ]
+if [ -e "/usr/share/walt-vpn/tap-wrap.c" ]
 then
-    gcc -O2 -o /usr/bin/tap-wrap /root/tap-wrap.c
+    gcc -O2 -o /usr/bin/tap-wrap /usr/share/walt-vpn/tap-wrap.c
 fi
 
 # copy the directory tree /late to /

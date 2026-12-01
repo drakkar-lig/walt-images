@@ -33,7 +33,7 @@ RUN nice /root/populate_rpi_rootfs.sh ${OS_TYPE} ${OS_VERSION} arm64
 COPY overlays/generic overlays/debian \
      overlays/walt-node overlays/rpi \
      overlays/rpi-debian overlays/nbfs-dkms \
-     overlays/rpi64-debian overlays/spec-nbfs /rpi_fs/
+     overlays/rpi5-vpn overlays/rpi64-debian overlays/spec-nbfs /rpi_fs/
 
 # Target image
 # ------------
