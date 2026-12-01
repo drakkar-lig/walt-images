@@ -1,0 +1,109 @@
+#!/bin/sh
+# Usage: make-initramfs.sh <rootfs> <output-file>
+#
+# Generate the initramfs of rpi64-openwrt (gzip-compressed cpio archive)
+# from the files of the image root filesystem <rootfs>: busybox, the
+# binaries needed by the WalT VPN client (see overlay rpi5-vpn) and
+# their libraries, and the scripts of this directory.
+# Runs on the build host, thus it does not execute the binaries of
+# <rootfs> (the libraries are found using readelf).
+set -e
+
+THIS_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOTFS="$(realpath "$1")"
+OUTPUT="$(realpath "$2")"
+BINARIES="/bin/busybox /usr/bin/ssh /usr/bin/ssh-agent /usr/bin/ssh-add
+          /usr/bin/tap-wrap"
+LIB_DIRS="/lib /usr/lib"
+
+INITRAMFS="$(mktemp -d)"
+cd "$INITRAMFS"
+
+copy_file() {
+    mkdir -p ".$(dirname "$1")"
+    cp -a "$ROOTFS$1" ".$1"
+}
+
+# copy a library given by its name (and the file of a symlink to it)
+copy_lib() {
+    local lib="$1" dir path
+    for dir in $LIB_DIRS
+    do
+        path="$dir/$lib"
+        [ -e "$ROOTFS$path" ] || continue
+        [ -e ".$path" ] && return 0
+        copy_file "$path"
+        if [ -L "$ROOTFS$path" ]
+        then
+            copy_lib "$(basename "$(readlink "$ROOTFS$path")")"
+        else
+            copy_deps "$path"
+        fi
+        return 0
+    done
+    echo "make-initramfs.sh: library $lib not found." >&2
+    return 1
+}
+
+# copy the libraries needed by a binary, and the dynamic loader
+copy_deps() {
+    local lib
+    if [ ! -f "$ROOTFS$1" ]
+    then
+        echo "make-initramfs.sh: $1 not found." >&2
+        exit 1
+    fi
+    for lib in $(readelf -d "$ROOTFS$1" | \
+                 sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
+    do
+        copy_lib "$lib"
+    done
+    for lib in $(readelf -l "$ROOTFS$1" | \
+                 sed -n 's/.*interpreter: \(.*\)\]/\1/p')
+    do
+        copy_lib "$(basename "$lib")"
+    done
+}
+
+# path of the file a symlink of <rootfs> points to (in <rootfs>)
+resolve() {
+    local path="$1" target
+    while [ -L "$ROOTFS$path" ]
+    do
+        target="$(readlink "$ROOTFS$path")"
+        case "$target" in
+            /*) path="$target" ;;
+            *)  path="$(dirname "$path")/$target" ;;
+        esac
+    done
+    echo "$path"
+}
+
+# binaries: copy the file itself, even if the binary is a symlink
+# (e.g., /usr/bin/ssh -> /usr/libexec/ssh-openssh)
+for binary in $BINARIES
+do
+    file="$(resolve "$binary")"
+    mkdir -p ".$(dirname "$binary")"
+    cp "$ROOTFS$file" ".$binary"
+    copy_deps "$file"
+done
+
+# busybox applets (symlinks to busybox in the image)
+for dir in /bin /sbin /usr/bin /usr/sbin
+do
+    for f in "$ROOTFS$dir"/*
+    do
+        if [ -L "$f" ] && [ "$(basename "$(readlink "$f")")" = busybox ]
+        then
+            copy_file "$dir/$(basename "$f")"
+        fi
+    done
+done
+
+mkdir -p proc sys dev run etc root tmp newroot scripts
+cp "$THIS_DIR/init" .
+cp "$THIS_DIR/udhcpc.script" "$ROOTFS"/usr/share/walt-vpn/initramfs/* scripts/
+find . | cpio -o -H newc -R 0:0 --quiet | gzip -9 > "$OUTPUT"
+cd /
+rm -rf "$INITRAMFS"

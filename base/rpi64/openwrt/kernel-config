@@ -173,3 +173,22 @@ CONFIG_USE_PERCPU_NUMA_NODE_ID=y
 # CONFIG_DMA_NUMA_CMA is not set
 # CONFIG_USB_UHCI_HCD is not set
 # CONFIG_USB_HCD_BCMA is not set
+
+# WalT VPN support (Raspberry Pi 5 nodes, see overlay rpi5-vpn): TAP
+# interface of the VPN tunnel, reading the bootloader configuration
+# (nvmem-rmem) and flashing the EEPROM (spidev on the SPI controller
+# of the Pi 5). They are built in the kernel, since the initramfs has
+# no kernel modules. NVMEM_SYSFS exposes the bootloader configuration
+# (/sys/bus/nvmem/devices/<dev>/nvmem). The initramfs and the VPN client
+# also need devtmpfs (procd still mounts its own /dev when openwrt
+# starts).
+CONFIG_TUN=y
+CONFIG_NVMEM_RMEM=y
+CONFIG_NVMEM_SYSFS=y
+CONFIG_DEVTMPFS=y
+# CONFIG_DEVTMPFS_MOUNT is not set
+CONFIG_SPI=y
+CONFIG_SPI_MASTER=y
+CONFIG_SPI_BCM2835=y
+CONFIG_SPI_SPIDEV=y
+# CONFIG_SPI_BCM2835AUX is not set

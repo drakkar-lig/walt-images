@@ -54,11 +54,18 @@ COPY base/common/openwrt/kernel-config /build-files/kernel-config
 COPY base/common/openwrt/rpi/kernel-config /build-files/kernel-config-rpi
 COPY base/common/openwrt/rpi/openwrt.config /build-files/openwrt-rpi.config
 COPY base/rpi64/openwrt/kernel-config /build-files/kernel-config-image
-RUN cat /build-files/openwrt-rpi.config >> .config && \
+COPY base/rpi64/openwrt/openwrt-vpn.config /build-files/openwrt-vpn.config
+RUN cat /build-files/openwrt-rpi.config /build-files/openwrt-vpn.config \
+        >> .config && \
     make defconfig && \
     mkdir -p env && \
     cat /build-files/kernel-config /build-files/kernel-config-rpi \
         /build-files/kernel-config-image > env/kernel-config
+# "make defconfig" silently drops unknown options (e.g., a wrong package
+# name), so check that the options of openwrt-vpn.config were kept.
+RUN for opt in $(grep '^CONFIG_' /build-files/openwrt-vpn.config); do \
+        grep -qx "$opt" .config || { echo "Missing in .config: $opt"; exit 1; }; \
+    done
 RUN /build-files/make.sh world
 RUN [ ! -f .error_detected ]
 
@@ -75,13 +82,39 @@ RUN rm /root/rootfs/lib/preinit/79_move_config \
        /root/rootfs/lib/preinit/81_set_root_part
 COPY base/common/openwrt/rpi/install-boot-files.sh /build-files/
 RUN /build-files/install-boot-files.sh arm64 Image
-COPY overlays/generic overlays/openwrt overlays/rpi overlays/rpi64-openwrt \
-     /root/rootfs/
+COPY overlays/generic overlays/openwrt overlays/rpi overlays/rpi5-vpn \
+     overlays/rpi64-openwrt /root/rootfs/
 RUN /build-files/rootfs.sh finalize
-# Check the boot files (no broken symlinks). The script works on /boot,
-# so we temporarily move the boot directory of the image there.
+# WalT VPN support (Raspberry Pi 5 VPN nodes, see overlay rpi5-vpn and
+# the WalT documentation, vpn-boot.md):
+# - compile tap-wrap (VPN tunnel) with the openwrt toolchain
+# - enable the service which enrolls the node in the VPN
+# - since the EEPROM of a VPN node holds its VPN credentials, lock the
+#   root password (as in rpi64-debian): no root login on the serial
+#   console nor in LuCI until the user sets a password. The walt server
+#   still connects as root using its ssh key.
+RUN STAGING_DIR=$(realpath staging_dir) && export STAGING_DIR && \
+    $(ls staging_dir/toolchain-*/bin/*-openwrt-linux-musl-gcc) -O2 \
+        -o /root/rootfs/usr/bin/tap-wrap \
+        /root/rootfs/usr/share/walt-vpn/tap-wrap.c
+# (walt-vpn-auto-enroll calls "flashrom", which is named flashrom-spi in
+# the openwrt package we use)
+RUN ln -s ../init.d/walt-vpn-auto-enroll \
+          /root/rootfs/etc/rc.d/S99walt-vpn-auto-enroll && \
+    ln -s flashrom-spi /root/rootfs/usr/sbin/flashrom && \
+    sed -i -e 's/^root:[^:]*:/root:*:/' /root/rootfs/etc/shadow
+# Generate the initramfs (see initramfs/init: network setup, VPN tunnel
+# if relevant, NFS root mount).
+COPY base/rpi64/openwrt/initramfs /build-files/initramfs
+RUN /build-files/initramfs/make-initramfs.sh /root/rootfs \
+        /root/rootfs/boot/initramfs-walt
+# Generate /boot/rpi-5-b/boot.img (HTTP boot of VPN nodes) and check the
+# boot files (no broken symlinks). The script works on /boot, so we
+# temporarily move the boot directory of the image there.
+RUN apt-get update && apt-get install -y mtools dosfstools && \
+    rm -rf /var/lib/apt/lists /var/cache/apt
 RUN rmdir /boot && mv /root/rootfs/boot /boot && \
-    /boot/update-boot-files.sh && \
+    WALT_VPN_DIR=/root/rootfs/usr/share/walt-vpn /boot/update-boot-files.sh && \
     mv /boot /root/rootfs/boot
 
 # Step 2: Build the final image

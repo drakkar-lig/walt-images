@@ -1,0 +1,35 @@
+#!/bin/sh
+# udhcpc script of the initramfs (see init).
+# On a new lease, configure the interface, and save the lease parameters
+# in /run/net-<interface>.conf, with the same variable names as the
+# "ipconfig" tool of debian's initramfs (the VPN scripts of overlay
+# rpi5-vpn expect them).
+
+case "$1" in
+    deconfig)
+        ip -4 addr flush dev "$interface"
+        ip link set up dev "$interface"
+        ;;
+    bound|renew)
+        ip -4 addr flush dev "$interface"
+        ip -4 addr add "$ip/$mask" dev "$interface"
+        for r in $router
+        do
+            ip -4 route add default via "$r" dev "$interface"
+            break
+        done
+        set -- $dns
+        cat > "/run/net-${interface}.conf" << CONF
+DEVICE='$interface'
+IPV4ADDR='$ip'
+IPV4NETMASK='$subnet'
+IPV4GATEWAY='$router'
+IPV4DNS0='${1:-0.0.0.0}'
+IPV4DNS1='${2:-0.0.0.0}'
+HOSTNAME='$hostname'
+DNSDOMAIN='$domain'
+ROOTSERVER='$siaddr'
+CONF
+        ;;
+esac
+exit 0

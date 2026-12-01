@@ -1,0 +1,176 @@
+#!/bin/sh
+# Init script of the initramfs of rpi64-openwrt.
+#
+# It configures the network (DHCP), establishes the WalT VPN tunnel if
+# relevant (Raspberry Pi 5 VPN nodes, see the WalT documentation,
+# vpn-boot.md), mounts the NFS root filesystem, and starts /bin/walt-init
+# (or the program given by kernel parameter init=) on it.
+# It mimics the boot script of debian images (overlays/debian/late/etc/
+# initramfs-tools/scripts/walt), and it uses the same VPN scripts (see
+# overlay rpi5-vpn).
+#
+# Note: this initramfs is built at image build time (see
+# base/rpi64/openwrt/Dockerfile in the walt-images repository).
+
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+ROOTMNT=/newroot
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mount -t tmpfs -o nosuid,nodev,noexec,mode=0755 tmpfs /run
+
+# (kernel messages are printed on the console, and later available
+# with logread)
+log() {
+    echo "walt-initramfs: $*" > /dev/kmsg
+}
+
+failure() {
+    log "$*"
+    log "rebooting in 10s."
+    sleep 10
+    reboot -f
+}
+
+# kernel parameters
+NFSROOT=""
+INIT=/sbin/init
+for x in $(cat /proc/cmdline)
+do
+    case "$x" in
+        nfsroot=*)
+            NFSROOT="${x#nfsroot=}"
+            ;;
+        init=*)
+            INIT="${x#init=}"
+            ;;
+    esac
+done
+[ -n "$NFSROOT" ] || failure "missing kernel parameter nfsroot=."
+
+walt_set_resolv_conf() {
+    rm -f /etc/resolv.conf
+    for dns_server in "$IPV4DNS0" "$IPV4DNS1"
+    do
+        if [ -n "$dns_server" -a "$dns_server" != "0.0.0.0" ]
+        then
+            echo "nameserver $dns_server" >> /etc/resolv.conf
+        fi
+    done
+}
+
+# run DHCP on the given interface, then load the lease parameters
+# (see udhcpc.script)
+update_dhcp_config() {
+    interface="$1"
+    run_file="/run/net-${interface}.conf"
+    rm -f "$run_file"
+    ip link set up dev "$interface"
+    for i in $(seq 10)
+    do
+        udhcpc -i "$interface" -s /scripts/udhcpc.script -q -n -f \
+               -t 10 -T 2 -O hostname -O domain >/dev/null 2>&1 || true
+        [ -e "$run_file" ] && break
+    done
+    [ -e "$run_file" ] || failure "DHCP failed on $interface."
+    . "$run_file"
+}
+
+write_nc_custom() {
+    # For obvious security reasons, walt-init should bind
+    # walt-net-service only to the IP address used by the
+    # VPN interface.
+    # We prepare a script in /run, which will be detected
+    # and called by walt-net-service.
+    ip="$1"
+    cat > /run/nc-custom.sh << NC
+#!/bin/sh
+exec nc -s "$ip" "\$@"
+NC
+}
+
+# wait for the network interface
+for i in $(seq 30)
+do
+    [ -e /sys/class/net/eth0 ] && break
+    sleep 1
+done
+[ -e /sys/class/net/eth0 ] || failure "network interface eth0 not found."
+
+log "network setup (DHCP)."
+update_dhcp_config eth0
+
+# setup the VPN if relevant (same logic as in debian images)
+. /scripts/walt-vpn-tools
+if walt_vpn_enabled
+then
+    walt_set_resolv_conf
+    if [ "${DNSDOMAIN}" = "walt" ]
+    then
+        # According to the local network configuration, we are
+        # already connected to the WalT network.
+        # Let's verify that securely.
+        if ! /scripts/walt-vpn-client --check-server
+        then
+            failure "WalT VPN: This VPN-enabled node cannot boot" \
+                    "from another WalT network."
+        fi
+        log "Already in WalT network: bypassing WalT VPN establishment."
+        # no need for the VPN, however we must reconfigure the network
+        # with the mac address corresponding to final VPN bootup
+        # (to reflect the netsetup=[LAN|NAT] case, for instance)
+        ip link set down dev "${DEVICE}"
+        ip link set address "$(get_vpn_mac)" dev "${DEVICE}"
+        update_dhcp_config "${DEVICE}"
+    else
+        log "WalT VPN: establishing the VPN tunnel."
+        /scripts/walt-vpn-client
+        # network setup over the VPN
+        update_dhcp_config "walt-vpn"
+        # prepare /run/nc-custom.sh
+        write_nc_custom "${IPV4ADDR}"
+    fi
+fi
+
+# like the kernel, set the hostname given by the DHCP server
+# (the OS image uses it, see /etc/uci-defaults/99_set_hostname)
+[ -z "$HOSTNAME" ] || hostname "$HOSTNAME"
+
+# NFS root filesystem: nfsroot=[<server-ip>:]<root-dir>[,<options>]
+remote_share="${NFSROOT%%,*}"
+options=""
+if [ "${NFSROOT#*,}" != "${NFSROOT}" ]
+then
+    options="${NFSROOT#*,}"
+fi
+if [ "${remote_share#*:}" = "${remote_share}" ]
+then
+    remote_share="${ROOTSERVER}:${remote_share}"
+fi
+# replace any "%s" pattern with the hostname (mimic the kernel behavior)
+while [ "${remote_share#*%s}" != "${remote_share}" ]
+do
+    host="${HOSTNAME:-$IPV4ADDR}"
+    remote_share="${remote_share%%%s*}${host}${remote_share#*%s}"
+done
+server="${remote_share%%:*}"
+# busybox mount passes the options to the kernel NFS client, which needs
+# the server address (addr=).
+mkdir -p $ROOTMNT
+log "mounting $remote_share."
+for i in $(seq 60)
+do
+    mount -t nfs -o "ro,addr=${server}${options:+,$options}" \
+        "$remote_share" $ROOTMNT && break
+    sleep 2
+done
+grep -q " $ROOTMNT " /proc/mounts || failure "could not mount $remote_share."
+
+# move the virtual filesystems to the root filesystem
+# (walt-init detects that they are already mounted) and start init.
+for fs in run dev sys proc
+do
+    mount -o move /$fs $ROOTMNT/$fs
+done
+exec switch_root $ROOTMNT "$INIT"
