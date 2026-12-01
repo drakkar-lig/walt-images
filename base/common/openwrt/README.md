@@ -100,7 +100,40 @@ way, and supports the same models.
 
 `rpi64-openwrt` boots like `rpi64-debian` and `rpi64-alpine`: the firmware
 of models 3B+, 4B and 5B loads the files of `/boot/rpi-<model>/` using TFTP
-(`config.txt`, `cmdline.txt`, the device tree and the kernel), and boots
-the kernel directly, without u-boot and without an initramfs. The kernel
-parameters are in `/boot/common-rpi/cmdline.txt` (`ip=dhcp root=/dev/nfs
+(`config.txt`, `cmdline.txt`, the device tree, the kernel and the
+initramfs), and boots the kernel directly, without u-boot. The kernel
+parameters are in `/boot/common-rpi/cmdline.txt` (`root=/dev/nfs
 nfsroot=...`).
+
+### WalT VPN support (rpi64-openwrt)
+
+Raspberry Pi 5 nodes may be WalT VPN nodes (see `vpn-boot.md` in the WalT
+documentation). `rpi64-openwrt` supports them like `rpi64-debian`, with the
+VPN scripts of overlay `rpi5-vpn`, shared by these images:
+* The initramfs (`/boot/initramfs-walt`, generated at build time by
+  `base/rpi64/openwrt/initramfs/make-initramfs.sh`) configures the network
+  using DHCP, establishes the VPN tunnel if relevant, mounts the NFS root
+  and starts `walt-init` (see `base/rpi64/openwrt/initramfs/init`). On
+  other models, and on Raspberry Pi 5 nodes which are not VPN nodes, it
+  just mounts the NFS root.
+* The service `/etc/init.d/walt-vpn-auto-enroll` enrolls the node in the
+  VPN on first boot, and updates the VPN settings stored in its EEPROM
+  when they change on server side.
+* `/boot/update-boot-files.sh` generates `/boot/rpi-5-b/boot.img`, the FAT
+  image downloaded by VPN nodes over HTTP. It must be run again after
+  modifying the boot files (see `/boot/common-rpi/IMPORTANT.md`).
+* The kernel includes the TAP driver of the tunnel and the drivers needed
+  to read the bootloader configuration and to flash the EEPROM (see
+  `base/rpi64/openwrt/kernel-config`); `openwrt-vpn.config` adds the
+  packages needed (openssh client, curl, rpi-eeprom tools, flashrom...).
+* The root password is locked: the EEPROM of a VPN node holds its VPN
+  credentials. Thus there is no root login on the serial console or in
+  LuCI until a password is set (e.g. with `passwd` in `walt node shell`
+  or `walt image shell`). The walt server still connects using its ssh
+  key.
+* Network services (LuCI, ssh) are only reachable from the walt network:
+  the firewall zone `walt` only contains the network device used to reach
+  the walt server, i.e. the tunnel interface `walt-vpn` on VPN nodes (see
+  `/etc/init.d/walt-net`). Other interfaces (including the physical
+  interface used by the tunnel, or a USB network adapter) are in no zone,
+  so the default input policy of the firewall rejects their traffic.
