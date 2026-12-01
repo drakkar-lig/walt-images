@@ -34,7 +34,7 @@ do_curl() {
 }
 
 check_rpi5() {
-    model="$(tr -d "\0" < /proc/device-tree/model)"
+    model="$(tr -d "\0" < /proc/device-tree/model 2>/dev/null || true)"
     if ! echo "$model" | grep -q "^Raspberry Pi 5"
     then
         echo "No, not on a Raspberry Pi 5. Exiting." >&2
@@ -194,7 +194,7 @@ then
     chmod 600 "known_hosts"
 
     vpn_creds="$(tar cf - id_walt_vpn id_walt_vpn-cert.pub known_hosts | \
-        gzip --best | base64 -w 0)"
+        gzip -9 | base64 -w 0)"
 else
     vpn_creds="$(read_eeprom_variable "WALT_VPN_CREDS")"
 fi

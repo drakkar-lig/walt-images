@@ -5,9 +5,12 @@ SSH_SERVER_ALIVE_INTERVAL=100
 SSH_MIN_ALIVE_TIME=60
 WALT_VPN_ROOTFS="/run/walt-vpn-rootfs"
 ROOT_USER_PASSWD_ENTRY="root:x:0:0:root:/root:/bin/sh"
-. /scripts/walt-vpn-tools
 
+# this script and walt-vpn-tools may be installed in any directory of
+# the initramfs (e.g. /scripts in debian images)
 this_program="$(realpath $0)"
+SCRIPTS_DIR="$(dirname "$this_program")"
+. "$SCRIPTS_DIR/walt-vpn-tools"
 
 # Two cases:
 #
@@ -78,7 +81,10 @@ mini_ldd() {
     # this variable for setuid and setgid binaries (secure mode), so
     # such a binary would actually run (e.g., ssh-agent is setgid _ssh
     # on debian trixie, and it printed "...; export SSH_AUTH_SOCK;").
-    /lib/ld-linux-aarch64.so.1 --list "$1" | \
+    # (the dynamic loaders of glibc and musl both support option --list.)
+    loader="$(ls /lib/ld-linux-aarch64.so.1 /lib/ld-musl-aarch64.so.1 \
+                2>/dev/null | head -n 1)"
+    "$loader" --list "$1" | \
               awk '{print $(NF-1)}' | \
               grep -v 'vdso'
 }
@@ -119,7 +125,10 @@ setup_rootfs() {
     mount -t tmpfs none $WALT_VPN_ROOTFS
     cd $WALT_VPN_ROOTFS
     mkdir -p usr/bin dev etc root/.ssh tmp run
-    ln -s /usr/bin bin
+    # (relative symlink: an absolute one would point to the initramfs
+    # until we chroot, and the binaries copied below to ./bin would
+    # not be copied to this rootfs)
+    ln -s usr/bin bin
     mount -t devtmpfs udev dev
     cp /etc/resolv.conf etc/
     setup_dot_ssh "root/.ssh"
@@ -134,9 +143,12 @@ setup_rootfs() {
             cp $bindep "./$bindep"
         done
     done
-    busybox --install -s usr/bin/
+    # (some busybox builds, e.g. alpine's, need an absolute path for
+    # option --install)
+    "$(realpath "$(which busybox)")" --install -s usr/bin/
     echo "$ROOT_USER_PASSWD_ENTRY" > etc/passwd
-    cp -a /scripts scripts
+    mkdir -p ".$SCRIPTS_DIR"
+    cp -a "$SCRIPTS_DIR/." ".$SCRIPTS_DIR/"
 }
 
 ssh_loop() {

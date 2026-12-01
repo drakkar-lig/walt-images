@@ -32,6 +32,13 @@ EOF
     fi
 done
 
+# WalT VPN client scripts (VPN-capable images, see overlay rpi5-vpn):
+# the boot script (scripts/walt) uses them if they are present
+if [ -d /usr/share/walt-vpn/initramfs ]
+then
+    cp /usr/share/walt-vpn/initramfs/* "${DESTDIR}/scripts/"
+fi
+
 # modules needed
 for mod in $(cat /etc/initramfs-tools/hooks/walt-*.modules)
 do
