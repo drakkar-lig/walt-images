@@ -1,0 +1,17 @@
+# walt: keep the walt node name as hostname.
+# The kernel got it from the walt server (DHCP, or "ip=" kernel parameter
+# set by the bootloader), but OpenWrt would replace it with the hostname of
+# /etc/config/system ("OpenWrt" by default) when starting its "system"
+# service.
+# (this file is named like the one of ChirpStack gateway OS, which sets
+# hostname "chirpstack-<hexa>", in order to replace it.)
+hostname="$(cat /proc/sys/kernel/hostname)"
+case "$hostname" in
+    ""|"(none)"|"OpenWrt")
+        ;;
+    *)
+        uci set system.@system[0].hostname="$hostname"
+        uci commit system
+        ;;
+esac
+exit 0
