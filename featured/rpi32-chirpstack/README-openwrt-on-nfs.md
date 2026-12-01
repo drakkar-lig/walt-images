@@ -61,7 +61,7 @@ the following TCP connections:
 Instead of listing all these ports, the firewall service remains
 enabled and the network device connected to walt-net is placed in a
 firewall zone named `walt` which accepts all traffic (see
-`base/common/openwrt-firewall-walt-zone`). Since this device is not
+`base/common/openwrt/firewall-walt-zone`). Since this device is not
 declared in `/etc/config/network`, the zone refers to the device
 directly, and the device is detected at bootup by `/etc/init.d/walt-net`
 (see `overlays/openwrt`). This way, users can still configure the

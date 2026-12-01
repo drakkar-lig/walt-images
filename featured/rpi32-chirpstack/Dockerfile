@@ -7,36 +7,9 @@ ARG CS_GW_OS_GIT="https://github.com/chirpstack/chirpstack-gateway-os.git"
 ARG CS_GW_OS_TAG="v4.10.1"
 
 # -- Install the packages we need for this build step --
-# mostly based on
-# https://github.com/chirpstack/chirpstack-gateway-os/blob/master/Dockerfile-devel
-RUN apt update && apt install -y \
-        build-essential \
-        ca-certificates \
-        'clang' \
-        'flex' \
-        'bison' \
-        'g++' \
-        'gawk' \
-        'gcc-multilib' \
-        'g++-multilib' \
-        'gettext' \
-        'git' \
-        'libncurses5-dev' \
-        'libssl-dev' \
-        'python3' \
-        'python3-setuptools' \
-        'rsync' \
-        'unzip' \
-        'zlib1g-dev' \
-        'file' \
-        'wget' \
-        'quilt' \
-        'vim' \
-        'curl' \
-        'cpio' \
-        'zstd' \
-        && rm -f -r '/var/lib/apt/' && \
-        rm -f -r '/var/cache/apt/'
+# (same as the openwrt images, see base/common/openwrt)
+COPY base/common/openwrt/install-build-deps.sh /build-files/
+RUN /build-files/install-build-deps.sh
 
 # -- Fetch everything we need for the build --
 # 1. chirpstack-gateway-os github repo
@@ -45,6 +18,7 @@ RUN cd /workdir && \
     git checkout -b "${CS_GW_OS_TAG}" "${CS_GW_OS_TAG}"
 # 2. local files
 COPY $SRC_DIR/build-files /build-files
+COPY base/common/openwrt/make.sh /build-files/
 # 3. a tool for merging openwrt config files
 RUN wget -O /build-files/merge_config.sh ${MERGE_CONFIG_URL} && \
     chmod +x /build-files/merge_config.sh
@@ -163,11 +137,12 @@ RUN cp /image-files/etc/config/network etc/config/network
 # node must remain reachable by the server) refers to its network
 # device, which is detected at bootup by /etc/init.d/walt-net.
 # (same as image pc-x86-64-openwrt, see base/pc-x86-64/openwrt/README.md)
-COPY base/common/openwrt-firewall-walt-zone /root/
-RUN cat /root/openwrt-firewall-walt-zone >> etc/config/firewall
+COPY base/common/openwrt/firewall-walt-zone /root/
+RUN cat /root/firewall-walt-zone >> etc/config/firewall
 COPY overlays/openwrt/etc/init.d/walt-net etc/init.d/
 RUN ln -s ../init.d/walt-net etc/rc.d/S18walt-net
-RUN cd /image-rootfs/dev && tar xf /image-files/dev-content.tar.gz
+COPY base/common/openwrt/dev-content.tar.gz /root/
+RUN cd /image-rootfs/dev && tar xf /root/dev-content.tar.gz
 
 # WalT needs [image]:/run to be present
 RUN mkdir -p run
