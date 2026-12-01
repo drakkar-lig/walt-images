@@ -2,26 +2,19 @@
 
 ## Build files
 
-* `build-files/openwrt.config`: changes compared to the default OpenWrt
-  configuration (`make defconfig` expands it).
-* `build-files/kernel-config`: changes to the default kernel configuration
-  of the target (applied last by OpenWrt, see `LINUX_KCONFIG_LIST` in
-  `include/target.mk`). Among other things, it builds NFS client and fuse
-  support into the kernel, exposes the kernel config at `/proc/config.gz`,
-  and disables CPU microcode late loading.
+Most build files are shared with the other OpenWrt images, see
+`base/common/openwrt/README.md`. The ones specific to this image are:
 
-To change the kernel configuration, open a shell in the builder stage:
-```
-$ docker build --build-arg OS_TYPE=openwrt --build-arg OS_VERSION=<version> \
-        --target openwrt-builder -t openwrt-builder \
-        -f base/pc-x86-64/openwrt/Dockerfile .
-$ docker run -it --rm --pull=never openwrt-builder bash
-# cd /root/openwrt
-# FORCE_UNSAFE_CONFIGURE=1 make kernel_menuconfig CONFIG_TARGET=env
-```
-This updates `env/kernel-config`: copy it back to `build-files/kernel-config`.
-Keep the options that the new settings make visible in this file, so that the
-kernel "oldconfig" step can run non-interactively.
+* `build-files/openwrt.config`: changes compared to the default OpenWrt
+  configuration (target selection, no grub), appended to
+  `base/common/openwrt/openwrt.config`.
+* `build-files/kernel-config`: changes to the default kernel configuration
+  of the target, appended to `base/common/openwrt/kernel-config`: CPU
+  microcode late loading is disabled (we do not want the CPU microcode
+  to be updated at runtime on experimentation nodes).
+
+See `base/common/openwrt/README.md` for how to update the kernel
+configuration.
 
 ## Network root filesystem and walt-net interface
 
