@@ -1,0 +1,17 @@
+# WalT: disable the wifi access point configured by chirpstack
+# (uci-defaults script 99_config_chirpstack_ap, which runs before this one).
+# This access point uses a well-known key ("ChirpStackAP"), and it is in the
+# "lan" firewall zone, which accepts all input traffic and forwards it.
+# The default network services of walt nodes are only reachable on the
+# walt network, so that people who are not walt users cannot access a node
+# (some nodes may be in public locations, e.g. VPN nodes). Users may enable
+# this access point for their experiments, e.g. with LuCI (Network >
+# Wireless > Enable), or with:
+# $ uci set wireless.default_radio0.disabled=0; uci commit wireless; wifi
+# (they should change its key too, see wireless.default_radio0.key).
+if [ "$(uci -q get wireless.default_radio0.mode)" = "ap" ]
+then
+    uci set wireless.default_radio0.disabled='1'
+    uci commit wireless
+fi
+exit 0
