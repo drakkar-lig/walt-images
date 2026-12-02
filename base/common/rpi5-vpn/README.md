@@ -45,3 +45,21 @@ already rejects the traffic of interfaces other than the walt network one
 These images keep the root password locked, since the EEPROM of a VPN node
 holds its VPN credentials (no passwordless root login on the serial
 console).
+
+## Kernel of `rpi64-debian` on the Raspberry Pi 5
+
+`rpi64-debian` boots the Raspberry Pi 5 with the same kernel as the
+Raspberry Pi 4 (`kernel8.img`, flavor `rpi-v8`, 4 KiB memory pages), not
+with the Raspberry Pi 5 kernel (`kernel_2712.img`, flavor `rpi-2712`,
+16 KiB pages): the nbfs protocol uses 4 KiB pages, and the nbfs kernel
+client does not support other page sizes yet. The Raspberry Pi 5 is the
+model of VPN nodes, and nbfs was designed to work better than NFS on the
+VPN link. (Raspberry Pi OS supports this kernel on the Raspberry Pi 5; it
+includes the drivers needed here: RP1, ethernet, nvmem-rmem, tun, SPI.)
+The `rpi-2712` kernel is not installed (this saves a DKMS build of nbfs
+and an initramfs generation, both run under emulation when building the
+image). Once nbfs supports 16 KiB pages, `linux-image-rpi-2712` and
+`linux-headers-rpi-2712` may be added again in
+`overlays/debian/root/customize.sh`, and links `boot/rpi-5-b/kernel` and
+`boot/rpi-5-b/initrd` (and file `kernel.extension`) may target it again.
+`rpi64-alpine` and `rpi64-openwrt` kernels use 4 KiB pages on all models.
