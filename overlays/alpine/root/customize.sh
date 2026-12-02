@@ -105,6 +105,7 @@ kernel/drivers/nvmem/nvmem-rmem.ko*
 EOF
     WALT_VPN_FEATURE="walt-vpn"
     rc-update add walt-vpn-auto-enroll default
+    rc-update add walt-sshd-listen-address default  # sshd on walt-net only
 fi
 
 # enable services startup

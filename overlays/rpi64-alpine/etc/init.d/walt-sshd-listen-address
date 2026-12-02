@@ -1,0 +1,15 @@
+#!/sbin/openrc-run
+#
+# Restrict sshd to the walt network (see /usr/sbin/walt-sshd-listen-address).
+
+description="Restrict sshd to the walt network"
+
+depend() {
+	before sshd
+}
+
+start() {
+	ebegin "Restricting sshd to the walt network"
+	/usr/sbin/walt-sshd-listen-address
+	eend 0
+}
