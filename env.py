@@ -168,6 +168,13 @@ managing U-Blox ZED-F9P Gnss Receiver."""
         'short': "WALT image for Chirpstack Gateway OS on raspberry pi boards",
         'long': """\
 This walt image allows to boot a Raspberry Pi node with Chirpstack Gateway OS."""
+    },
+    'rpi64-chirpstack': {
+        'short': "WALT image for Chirpstack Gateway OS on raspberry pi 5 boards",
+        'long': """\
+This walt image allows to boot a Raspberry Pi 5 node with Chirpstack Gateway OS
+(64-bit). It supports WalT VPN nodes. For other Raspberry Pi models, use
+image `rpi32-chirpstack`."""
     }
 }
 
