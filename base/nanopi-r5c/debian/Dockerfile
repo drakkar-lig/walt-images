@@ -35,7 +35,7 @@ COPY overlays/generic overlays/${OS_TYPE} overlays/nanopi-r5c \
 FROM --platform=linux/arm64/v8 scratch as rootfs_finalizer
 COPY --from=builder_A /root/rootfs /
 # Downloaded packages and package lists are kept in a docker build cache
-# mount (see customize.sh).
+# mount (see customize-packages.sh).
 RUN --mount=type=cache,id=apt-nanopi-r5c-debian,target=/tmp/walt-apt-cache,sharing=locked \
     nice /root/customize.sh nanopi-r5c
 # specify which node models this image can handle

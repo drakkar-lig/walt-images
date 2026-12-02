@@ -76,7 +76,7 @@ LABEL walt.server.minversion=5
 # prepare and run customization
 COPY --from=builder /rpi_fs /
 # Downloaded packages and package lists are kept in a docker build cache
-# mount (see customize.sh).
+# mount (see customize-packages.sh).
 RUN --mount=type=cache,id=apt-rpi32-debian,target=/tmp/walt-apt-cache,sharing=locked \
     nice /root/customize.sh rpi32 ${KERNEL_VERSION}
 
