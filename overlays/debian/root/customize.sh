@@ -274,6 +274,9 @@ rm -f $WALT_APT_CONF
 rm -rf /var/lib/apt/lists/*
 rm -rf /var/cache/apt/*
 rm -rf /root/*
+# pip cache and wget HSTS file (HOME is /root, or / if /etc/passwd did not
+# exist yet when the build step started)
+rm -rf "${HOME:-/root}/.cache" "${HOME:-/root}/.wget-hsts"
 
 if [ "$DEBUG" = 1 ]
 then
