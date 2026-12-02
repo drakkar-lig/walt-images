@@ -37,8 +37,9 @@ service starting `walt-vpn-auto-enroll`, kernel features):
 | `rpi64-debian` | `scripts/walt` (initramfs-tools)              | systemd                     |
 | `rpi64-openwrt`| custom (`base/rpi64/openwrt/initramfs`)       | procd (*)                   |
 | `rpi64-alpine` | mkinitfs, `/sbin/mount.walt`                  | OpenRC                      |
+| `rpi64-chirpstack` | same as `rpi64-openwrt`                   | procd (*)                   |
 
-(*) `rpi64-openwrt` has no sshd (dropbear) restriction: its firewall
+(*) `rpi64-openwrt` and `rpi64-chirpstack` have no sshd (dropbear) restriction: its firewall
 already rejects the traffic of interfaces other than the walt network one
 (see `base/common/openwrt/README.md`).
 

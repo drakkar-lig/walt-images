@@ -1,0 +1,15 @@
+# Kernel options of this image, appended to the ones of rpi32-chirpstack
+# (featured/rpi32-chirpstack/build-files/kernel-config: NFS, initramfs,
+# etc.).
+#
+# WalT VPN support (Raspberry Pi 5 VPN nodes, see overlay rpi5-vpn):
+# reading the bootloader configuration in the initramfs (nvmem-rmem,
+# exposed with NVMEM_SYSFS). The initramfs and the VPN client also need
+# devtmpfs, enabled by CONFIG_KERNEL_DEVTMPFS (see openwrt-vpn.config of
+# rpi64-openwrt). The TAP driver (tun) and the SPI drivers (needed for
+# flashing the EEPROM) are modules selected by chirpstack (kmod-tun,
+# kmod-spi-bcm2835, kmod-spi-dev): the initramfs loads tun.
+CONFIG_NVMEM_RMEM=y
+CONFIG_NVMEM_SYSFS=y
+CONFIG_DEVTMPFS=y
+# CONFIG_DEVTMPFS_MOUNT is not set

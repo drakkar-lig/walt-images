@@ -33,6 +33,12 @@ failure() {
     reboot -f
 }
 
+# kernel modules copied to the initramfs, if any (see make-initramfs.sh)
+for module in /lib/modules/*/*.ko
+do
+    [ -e "$module" ] && insmod "$module"
+done
+
 # kernel parameters
 NFSROOT=""
 INIT=/sbin/init

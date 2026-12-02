@@ -1,10 +1,14 @@
 #!/bin/sh
-# Usage: make-initramfs.sh <rootfs> <output-file>
+# Usage: make-initramfs.sh <rootfs> <output-file> [<module>...]
 #
 # Generate the initramfs of rpi64-openwrt (gzip-compressed cpio archive)
 # from the files of the image root filesystem <rootfs>: busybox, the
 # binaries needed by the WalT VPN client (see overlay rpi5-vpn) and
 # their libraries, and the scripts of this directory.
+# The optional <module> arguments are kernel modules of <rootfs> (e.g.
+# "tun", when the kernel does not include the TUN driver) to copy to the
+# initramfs, at /lib/modules/<kernel-version>/<module>.ko: the init script
+# loads them.
 # Runs on the build host, thus it does not execute the binaries of
 # <rootfs> (the libraries are found using readelf).
 set -e
@@ -12,6 +16,8 @@ set -e
 THIS_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOTFS="$(realpath "$1")"
 OUTPUT="$(realpath "$2")"
+shift 2
+MODULES="$*"
 BINARIES="/bin/busybox /usr/bin/ssh /usr/bin/ssh-agent /usr/bin/ssh-add
           /usr/bin/tap-wrap"
 LIB_DIRS="/lib /usr/lib"
@@ -100,6 +106,45 @@ do
         fi
     done
 done
+
+# commands used by the scripts which may be provided by another package
+# than busybox (e.g., /sbin/ip is ip-tiny in chirpstack): copy them if the
+# loop above did not.
+for cmd in /sbin/ip
+do
+    if [ ! -e ".$cmd" ]
+    then
+        file="$(resolve "$cmd")"
+        mkdir -p ".$(dirname "$file")" ".$(dirname "$cmd")"
+        cp "$ROOTFS$file" ".$file"
+        [ "$file" = "$cmd" ] || ln -sf "$file" ".$cmd"
+        copy_deps "$file"
+    fi
+done
+
+# kernel modules
+# (kmodloader fails if /lib/modules/<kernel-version> does not exist, even
+# when given the path of a module)
+for module in $MODULES
+do
+    path="$(ls "$ROOTFS"/lib/modules/*/"$module.ko" 2>/dev/null | head -n 1)"
+    if [ -z "$path" ]
+    then
+        echo "make-initramfs.sh: module $module not found." >&2
+        exit 1
+    fi
+    kdir="lib/modules/$(basename "$(dirname "$path")")"
+    mkdir -p "$kdir"
+    cp "$path" "$kdir/"
+done
+if [ -n "$MODULES" ]
+then
+    # openwrt's insmod is kmodloader (it acts according to its name)
+    mkdir -p sbin
+    cp "$ROOTFS/sbin/kmodloader" sbin/
+    copy_deps /sbin/kmodloader
+    ln -sf kmodloader sbin/insmod
+fi
 
 mkdir -p proc sys dev run etc root tmp newroot scripts
 cp "$THIS_DIR/init" .
