@@ -48,7 +48,10 @@ LABEL walt.server.minversion=5
 
 # prepare and run customization
 COPY --from=builder /rpi_fs /
-RUN nice /root/customize.sh rpi64 ${KERNEL_VERSION}
+# Downloaded packages and package lists are kept in a docker build cache
+# mount (see customize.sh).
+RUN --mount=type=cache,id=apt-rpi64-debian,target=/tmp/walt-apt-cache,sharing=locked \
+    nice /root/customize.sh rpi64 ${KERNEL_VERSION}
 
 # set an entrypoint (handy when debugging)
 ENTRYPOINT /bin/sh
