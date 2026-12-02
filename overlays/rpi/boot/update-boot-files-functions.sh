@@ -30,10 +30,15 @@ check_boot_files() {
     # file copies from 'waltplatform/rpi-boot-builder' image, files generated
     # by this script) and many cross-references using symlinks. The existence
     # of broken symlinks is a good sign of an issue, so let's check that.
-    if [ $(find /boot -xtype l | wc -l) -ne 0 ]
+    # (note: busybox find has no option -xtype)
+    broken="$(find /boot -type l | while read -r f
+               do
+                   [ -e "$f" ] || echo "$f"
+               done)"
+    if [ -n "$broken" ]
     then
         echo "Issue detected in /boot. Found the following broken symlinks:"
-        find /boot -xtype l
+        echo "$broken"
         exit 1
     fi
 }
