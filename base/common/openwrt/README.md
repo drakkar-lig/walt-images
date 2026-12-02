@@ -109,7 +109,8 @@ nfsroot=...`).
 
 Raspberry Pi 5 nodes may be WalT VPN nodes (see `vpn-boot.md` in the WalT
 documentation). `rpi64-openwrt` supports them like `rpi64-debian`, with the
-VPN scripts of overlay `rpi5-vpn`, shared by these images:
+VPN scripts of overlay `rpi5-vpn`, shared by these images (see
+`base/common/rpi5-vpn/README.md`):
 * The initramfs (`/boot/initramfs-walt`, generated at build time by
   `base/rpi64/openwrt/initramfs/make-initramfs.sh`) configures the network
   using DHCP, establishes the VPN tunnel if relevant, mounts the NFS root
