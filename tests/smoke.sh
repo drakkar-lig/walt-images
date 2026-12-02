@@ -1,7 +1,7 @@
 #!/bin/bash
 # Smoke test of an image of this repository on a WalT node.
 #
-# usage: tests/smoke.sh [-r] [-f] [-n <walt-image-name>] [-t <timeout>] <image> <node>
+# usage: tests/smoke.sh [-r [-k]] [-f] [-n <walt-image-name>] [-t <timeout>] <image> <node>
 #
 # <image> is the name of a locally built image, without the 'waltplatform/'
 # prefix and ':latest' suffix (e.g., 'rpi32-debian', 'pc-x86-64-k3s-server').
@@ -17,7 +17,9 @@
 #
 # options:
 #   -r   boot the node back on its previous image at the end
-#        (or release it, if it was a free node)
+#        (or release it, if it was a free node), then remove the WalT image
+#        of the test, unless other nodes use it (or option -k is given)
+#   -k   with -r, keep the WalT image of the test
 #   -f   proceed even if other nodes use the WalT image (they will reboot)
 #   -n   WalT image name to use (default: smoke-<image>)
 #   -t   timeout in seconds for the node bootup (default: 600)
@@ -32,13 +34,15 @@ usage() {
 }
 
 restore=0
+keep_image=0
 force=0
 walt_image=""
 timeout=600
-while getopts "rfn:t:" opt
+while getopts "rkfn:t:" opt
 do
     case "$opt" in
         r) restore=1 ;;
+        k) keep_image=1 ;;
         f) force=1 ;;
         n) walt_image="$OPTARG" ;;
         t) timeout="$OPTARG" ;;
@@ -183,6 +187,17 @@ if [ "$restore" = 1 ]
 then
     info "$restore_desc"
     $restore_cmd
+    # remove the WalT image of the test (it uses disk space on the server)
+    if [ "$keep_image" = 0 ]
+    then
+        if [ -z "$(get_other_nodes_of_image "$walt_image" "$node")" ]
+        then
+            info "removing WalT image $walt_image"
+            walt image remove "$walt_image" || true
+        else
+            info "keeping WalT image $walt_image (used by other nodes)"
+        fi
+    fi
 else
     info "to $restore_desc: $restore_cmd"
 fi
