@@ -6,6 +6,18 @@ PACKAGES="alpine-base openrc nfs-utils openssh-server \
 
 image_kind="$1"
 
+# images which support Raspberry Pi 5 VPN nodes (overlay rpi5-vpn)
+if [ -e /usr/share/walt-vpn/tap-wrap.c ]
+then
+    vpn_capable_image=1
+else
+    vpn_capable_image=0
+fi
+# rpi-eeprom tools and bootloader EEPROM image of the Pi 5, for the WalT
+# VPN enrollment (not packaged by alpine)
+RPI_EEPROM_VERSION="v2026.10.30-2712"
+RPI_EEPROM_URL="https://github.com/raspberrypi/rpi-eeprom/archive/refs/tags/${RPI_EEPROM_VERSION}.tar.gz"
+
 # kexec feature is not activated in alpine kernels
 # set to 1 if we recompile a kernel with kexec
 HAS_KEXEC=0
@@ -37,8 +49,63 @@ then
     PACKAGES="$PACKAGES kexec-tools"
 fi
 
+if [ "$vpn_capable_image" = 1 ]
+then
+    # VPN tunnel (initramfs), VPN enrollment (keygen, curl, rpi-eeprom
+    # tools, flashrom), generation of /boot/rpi-5-b/boot.img
+    PACKAGES="$PACKAGES openssh-client openssh-keygen curl python3 \
+              py3-pycryptodomex flashrom mtools dosfstools"
+fi
+
 # Install packages
 apk add $PACKAGES
+
+if [ "$vpn_capable_image" = 1 ]
+then
+    # compile tap-wrap
+    # (note: this script does not stop on errors, thus the explicit checks)
+    apk add --virtual .walt-build gcc musl-dev linux-headers
+    if ! gcc -O2 -o /usr/bin/tap-wrap /usr/share/walt-vpn/tap-wrap.c
+    then
+        echo "compiling tap-wrap failed" >&2
+        exit 1
+    fi
+    apk del .walt-build
+    # rpi-eeprom tools, and the most recent EEPROM image of the "default"
+    # release of the Pi 5 (that's what "rpi-eeprom-update -l" returns)
+    cd /tmp
+    if ! wget -q -O rpi-eeprom.tar.gz "$RPI_EEPROM_URL" || \
+       ! tar xfz rpi-eeprom.tar.gz
+    then
+        echo "downloading rpi-eeprom failed" >&2
+        exit 1
+    fi
+    cd rpi-eeprom-*
+    install -m 755 rpi-eeprom-config rpi-eeprom-digest rpi-eeprom-update \
+        /usr/bin/
+    fw_dir=/usr/lib/firmware/raspberrypi/bootloader-2712/default
+    mkdir -p $fw_dir
+    cp $(ls firmware-2712/default/pieeprom-*.bin | sort | tail -n 1) \
+       firmware-2712/default/recovery.bin $fw_dir/
+    echo 'FIRMWARE_RELEASE_STATUS="default"' > /etc/default/rpi-eeprom-update
+    cd /
+    rm -rf /tmp/rpi-eeprom*
+    # VPN client in the initramfs (see /sbin/mount.walt)
+    cat > /etc/mkinitfs/features.d/walt-vpn.files << EOF
+/usr/bin/ssh
+/usr/bin/ssh-agent
+/usr/bin/ssh-add
+/usr/bin/tap-wrap
+/usr/share/walt-vpn/initramfs/walt-vpn-client
+/usr/share/walt-vpn/initramfs/walt-vpn-tools
+EOF
+    cat > /etc/mkinitfs/features.d/walt-vpn.modules << EOF
+kernel/drivers/net/tun.ko*
+kernel/drivers/nvmem/nvmem-rmem.ko*
+EOF
+    WALT_VPN_FEATURE="walt-vpn"
+    rc-update add walt-vpn-auto-enroll default
+fi
 
 # enable services startup
 rc-update add bootmisc sysinit
@@ -88,7 +155,8 @@ echo '/sbin/mount.nfs' > /etc/mkinitfs/features.d/walt.files
 # an incomplete initramfs. So we specify the target file.
 echo '/usr/sbin/mount.nbfs' >> /etc/mkinitfs/features.d/walt.files
 echo '/sbin/mount.walt' >> /etc/mkinitfs/features.d/walt.files
-echo 'features="base keymap kms virtio network dhcp walt"' > /etc/mkinitfs/mkinitfs.conf
+echo "features=\"base keymap kms virtio network dhcp walt $WALT_VPN_FEATURE\"" \
+    > /etc/mkinitfs/mkinitfs.conf
 for kversion in $(ls /lib/modules)
 do
     if ! mkinitfs $kversion
@@ -102,11 +170,20 @@ chmod a+r /boot/initramfs-*     # for TFTP access
 # generate boot files in relevant dirs
 if [ -e /boot/update-boot-files.sh ]
 then
-    /boot/update-boot-files.sh
+    if ! /boot/update-boot-files.sh
+    then
+        echo "/boot/update-boot-files.sh failed" >&2
+        exit 1
+    fi
 fi
 
-# Allow passwordless root login on the serial console
-sed -i -e 's#^root:[^:]*:#root::#' /etc/shadow
+# Allow passwordless root login on the serial console,
+# unless the image can be used on a VPN node (its EEPROM holds its VPN
+# credentials)
+if [ "$vpn_capable_image" = 0 ]
+then
+    sed -i -e 's#^root:[^:]*:#root::#' /etc/shadow
+fi
 
 # cleanup
 rm -rf /root/*

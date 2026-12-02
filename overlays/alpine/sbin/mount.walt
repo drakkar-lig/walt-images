@@ -75,7 +75,7 @@ configure_ip() {
                 fi
                 echo "Obtaining IP via DHCP ($device)"
                 ifconfig "$device" 0.0.0.0
-                udhcpc -i "$device" -f -q -s "$(walt_udhcpc_script)"
+                udhcpc -i "$device" -f -q -O domain -s "$(walt_udhcpc_script)"
         else
                 # manual configuration
                 [ -n "$client_ip" -a -n "$netmask" ] || return
@@ -104,6 +104,8 @@ case "$1" in
 dhcp_ip='$ip'
 dhcp_server='${siaddr:-$serverid}'
 dhcp_hostname='$hostname'
+dhcp_domain='$domain'
+dhcp_interface='$interface'
 EOF_ENV
                 ;;
 esac
@@ -131,6 +133,63 @@ complete_remote_root() {
                 root="${root%%%s*}${host}${root#*%s}"
         done
         echo "$root"
+}
+
+# WalT VPN (Raspberry Pi 5 VPN nodes, see overlay rpi5-vpn and the WalT
+# documentation, vpn-boot.md): same logic as the initramfs of debian
+# images (overlays/debian/late/etc/initramfs-tools/scripts/walt).
+WALT_VPN_SCRIPTS=/usr/share/walt-vpn/initramfs
+
+walt_vpn_failure() {
+        echo "** WalT VPN: $*" >&2
+        echo "** WalT VPN: aborting boot procedure." >&2
+        sleep 5
+        reboot -f
+}
+
+walt_dhcp() {
+        udhcpc -i "$1" -f -q -n -t 10 -O domain -s "$(walt_udhcpc_script)" || \
+                walt_vpn_failure "DHCP failed on $1."
+}
+
+walt_vpn_setup() {
+        # is this image VPN-capable?
+        [ -e $WALT_VPN_SCRIPTS/walt-vpn-client ] || return 0
+        modprobe -a tun nvmem-rmem
+        . $WALT_VPN_SCRIPTS/walt-vpn-tools
+        . /tmp/walt-dhcp.env
+        DNSDOMAIN="$dhcp_domain"
+        walt_vpn_enabled || return 0
+        if [ "$DNSDOMAIN" = "walt" ]
+        then
+                # According to the local network configuration, we are
+                # already connected to the WalT network.
+                # Let's verify that securely.
+                $WALT_VPN_SCRIPTS/walt-vpn-client --check-server || \
+                        walt_vpn_failure "This VPN-enabled node cannot boot" \
+                                         "from another WalT network."
+                echo "Already in WalT network: bypassing WalT VPN establishment."
+                # no need for the VPN, however we must reconfigure the network
+                # with the mac address corresponding to final VPN bootup
+                # (to reflect the netsetup=[LAN|NAT] case, for instance)
+                ip link set down dev "$dhcp_interface"
+                ip link set address "$(get_vpn_mac)" dev "$dhcp_interface"
+                ip link set up dev "$dhcp_interface"
+                walt_dhcp "$dhcp_interface"
+        else
+                echo "WalT VPN: establishing the VPN tunnel."
+                $WALT_VPN_SCRIPTS/walt-vpn-client || \
+                        walt_vpn_failure "could not establish the VPN tunnel."
+                # network setup over the VPN
+                walt_dhcp walt-vpn
+                . /tmp/walt-dhcp.env
+                # walt-init should bind walt-net-service only to the IP
+                # address of the VPN interface (see walt-net-service).
+                cat > /run/nc-custom.sh << EOF_NC
+#!/bin/sh
+exec nc -s "$dhcp_ip" "\$@"
+EOF_NC
+        fi
 }
 
 # parse arguments
@@ -184,8 +243,13 @@ do
     shift
 done
 
+# mount /run
+# (before the network setup: the WalT VPN client uses it)
+mount -t tmpfs tmpfs /run
+
 # configure network
 configure_ip
+walt_vpn_setup
 target="$(complete_remote_root "$target")"
 
 # if nbfs, load fuse module
@@ -197,9 +261,6 @@ fi
 # ensure loopback interface is up
 # (might cause NFS issues otherwise)
 ip link set up dev lo
-
-# mount /run
-mount -t tmpfs tmpfs /run
 
 # save uptime for boot time statistics
 cat /proc/uptime > /run/uptime-root-mount

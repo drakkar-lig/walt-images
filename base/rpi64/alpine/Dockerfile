@@ -31,7 +31,7 @@ LABEL walt.server.minversion=5
 # directly, without u-boot (see overlays/rpi64-alpine/boot).
 COPY --from=alpine_base / /
 COPY overlays/generic overlays/${OS_TYPE} overlays/rpi \
-     overlays/rpi64-${OS_TYPE} overlays/mount.nbfs.arm64 \
+     overlays/rpi5-vpn overlays/rpi64-${OS_TYPE} overlays/mount.nbfs.arm64 \
      overlays/spec-nbfs /
 RUN nice /root/customize.sh rpi64
 
