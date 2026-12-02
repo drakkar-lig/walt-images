@@ -25,9 +25,48 @@ procedure of `rpi32-openwrt`.
   the changes needed to run it on a read-only NFS root (see
   `featured/rpi32-chirpstack/README-openwrt-on-nfs.md` and
   `base/pc-x86-64/openwrt/README.md`).
+* `ccache.config`: enables ccache (see below).
 * `clean-build-tree.sh`: run after `make world`, it removes the build
   trees we no longer need, so that the docker build cache stays small.
 * `rpi/`: files shared by the Raspberry Pi images (see below).
+
+## Build cache and ccache
+
+The images build openwrt with ccache (`ccache.config`): the compiler cache
+is a docker build cache mount (`RUN --mount=type=cache,id=openwrt-ccache`
+on the `tools/compile`, `toolchain/compile` and `world` steps), shared by
+all the openwrt images, and limited to 20GB (`CCACHE_MAXSIZE`). When a
+step has to run again, e.g. `make world` after a configuration change,
+most objects come from this cache: with `rpi64-openwrt`, after a kernel
+option change, `make world` took 7.5 minutes instead of 12.8 (98% of the
+compilations were cache hits; the rest of the time is spent linking,
+running configure scripts, packaging, etc.). The `world` step prints the
+cache statistics.
+
+Note that objects are only shared between builds with the same compiler
+(openwrt version, target, CPU options), i.e. mostly between rebuilds of
+the same image, and for host tools (built with the host compiler).
+
+The docker build cache garbage collector must keep this cache mount: its
+default policy removes cache mounts unused for 48 hours, and a
+`keepStorage` rule applies to the total size of the build cache (not only
+to the records matched by its filter). On the build host, we use this
+`/etc/docker/daemon.json`:
+```
+{
+  "builder": {
+    "gc": {
+      "enabled": true,
+      "policy": [
+        { "keepStorage": "10GB", "filter": ["type=exec.cachemount", "unused-for=720h"] },
+        { "keepStorage": "100GB" }
+      ]
+    }
+  }
+}
+```
+(cache mounts are removed when unused for 30 days; then the least
+recently used records are removed when the build cache exceeds 100GB.)
 
 ## Updating a kernel configuration
 
