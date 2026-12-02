@@ -224,6 +224,7 @@ fi
 if [ "$image_kind" = "rpi64" ]
 then
     systemctl enable walt-vpn-auto-enroll.service  # as the name suggests
+    systemctl enable walt-sshd-listen-address.service  # sshd on walt-net only
 fi
 
 # tweak for faster bootup

@@ -1,0 +1,28 @@
+#!/bin/sh
+# Restrict sshd to the walt network: write /run/walt-sshd-listen-address.conf
+# with "ListenAddress <ip>" (and the loopback address), where <ip> is the
+# address of this node on the walt network (i.e., the source address used
+# to reach the walt server; on a VPN node, the address of the tunnel
+# interface walt-vpn). It is included by
+# /etc/ssh/sshd_config.d/walt-listen-address.conf, and this script runs at
+# boot, before sshd.
+# Thus, on a VPN node in a public location, sshd does not listen on
+# other network interfaces (physical interface used by the tunnel, or a
+# USB network adapter plugged in by someone).
+# If this address cannot be found (e.g., in "walt image shell"), no file
+# is written and sshd listens on all addresses.
+
+CONF=/run/walt-sshd-listen-address.conf
+rm -f "$CONF"
+# walt_server_ip (file written by the walt server in the image)
+[ -f /bin/_walt_internal_/walt-env-image ] || exit 0
+. /bin/_walt_internal_/walt-env-image
+[ -n "$walt_server_ip" ] || exit 0
+ip="$(ip -4 route get "$walt_server_ip" 2>/dev/null | \
+      sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1)"
+[ -n "$ip" ] || exit 0
+# (walt-net-service checks that sshd is ready using 127.0.0.1)
+cat > "$CONF" << CONF_EOF
+ListenAddress 127.0.0.1
+ListenAddress $ip
+CONF_EOF

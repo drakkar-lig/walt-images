@@ -1,0 +1,13 @@
+[Unit]
+Description=Restrict sshd to the walt network
+Before=ssh.service
+# This should not run in "walt image shell"
+ConditionVirtualization=no
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/walt-sshd-listen-address
+RemainAfterExit=yes
+
+[Install]
+WantedBy=ssh.service

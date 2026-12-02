@@ -22,14 +22,25 @@ which support it (paths below are relative to the overlay):
   (it needs mtools and mkfs.vfat). It is called by `/boot/update-boot-files.sh`
   of each image.
 
+Overlay `sshd-walt-only` (images with OpenSSH: `rpi64-debian`,
+`rpi64-alpine`) restricts sshd to the walt network address of the node
+(and to the loopback address): on a VPN node in a public location, it does
+not listen on other network interfaces (the physical interface used by the
+tunnel, or a USB network adapter plugged in by someone). Each image runs
+`/usr/sbin/walt-sshd-listen-address` at boot, before sshd.
+
 Each image provides the rest (how the initramfs runs the VPN client, the
 service starting `walt-vpn-auto-enroll`, kernel features):
 
-| image          | initramfs                                     | enrollment service |
-|----------------|-----------------------------------------------|--------------------|
-| `rpi64-debian` | `scripts/walt` (initramfs-tools)              | systemd            |
-| `rpi64-openwrt`| custom (`base/rpi64/openwrt/initramfs`)       | procd              |
-| `rpi64-alpine` | mkinitfs, `/sbin/mount.walt`                  | OpenRC             |
+| image          | initramfs                                     | services (enrollment, sshd) |
+|----------------|-----------------------------------------------|-----------------------------|
+| `rpi64-debian` | `scripts/walt` (initramfs-tools)              | systemd                     |
+| `rpi64-openwrt`| custom (`base/rpi64/openwrt/initramfs`)       | procd (*)                   |
+| `rpi64-alpine` | mkinitfs, `/sbin/mount.walt`                  | OpenRC                      |
+
+(*) `rpi64-openwrt` has no sshd (dropbear) restriction: its firewall
+already rejects the traffic of interfaces other than the walt network one
+(see `base/common/openwrt/README.md`).
 
 These images keep the root password locked, since the EEPROM of a VPN node
 holds its VPN credentials (no passwordless root login on the serial
