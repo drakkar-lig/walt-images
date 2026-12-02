@@ -55,6 +55,27 @@ then
     /debootstrap/debootstrap --second-stage
 fi
 
+# The Dockerfiles may provide a docker build cache mount at
+# /tmp/walt-apt-cache, for the downloaded packages and the package lists:
+# it is not stored in the image layers, and it is kept for the next builds
+# (no need to download the packages again). If so, configure apt to use it
+# until the end of this script. (Not before debootstrap's second stage
+# above: it installs the packages its first stage left in
+# /var/cache/apt/archives.)
+WALT_APT_CACHE=/tmp/walt-apt-cache
+WALT_APT_CONF=/etc/apt/apt.conf.d/00walt-build-cache
+if grep -q " $WALT_APT_CACHE " /proc/mounts
+then
+    mkdir -p $WALT_APT_CACHE/archives/partial $WALT_APT_CACHE/lists/partial
+    chown _apt:root $WALT_APT_CACHE/archives/partial \
+                    $WALT_APT_CACHE/lists/partial
+    cat > $WALT_APT_CONF << EOF
+Dir::Cache::archives "$WALT_APT_CACHE/archives/";
+Dir::State::lists "$WALT_APT_CACHE/lists/";
+APT::Keep-Downloaded-Packages "true";
+EOF
+fi
+
 if [ -d /var/cache/apt/archives/partial ]
 then
     chown _apt:root /var/cache/apt/archives/partial
@@ -249,6 +270,7 @@ done
 rm -f /usr/sbin/policy-rc.d
 
 # cleanup
+rm -f $WALT_APT_CONF
 rm -rf /var/lib/apt/lists/*
 rm -rf /var/cache/apt/*
 rm -rf /root/*
