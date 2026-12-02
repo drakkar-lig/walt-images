@@ -101,7 +101,12 @@ RUN /build-files/make.sh download
 RUN [ ! -f .error_detected ]
 RUN /build-files/make.sh toolchain/compile
 RUN [ ! -f .error_detected ]
-RUN /build-files/make.sh world
+# Remove the build trees we no longer need, in the same step, so that they
+# are not stored in the docker build cache (see clean-build-tree.sh;
+# use --build-arg KEEP_BUILD_DIR=1 to keep them).
+COPY base/common/openwrt/clean-build-tree.sh /build-files/
+ARG KEEP_BUILD_DIR=0
+RUN /build-files/make.sh world && /build-files/clean-build-tree.sh
 RUN [ ! -f .error_detected ]
 
 # 3. Create image root filesystem

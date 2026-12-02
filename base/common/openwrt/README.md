@@ -25,6 +25,8 @@ procedure of `rpi32-openwrt`.
   the changes needed to run it on a read-only NFS root (see
   `featured/rpi32-chirpstack/README-openwrt-on-nfs.md` and
   `base/pc-x86-64/openwrt/README.md`).
+* `clean-build-tree.sh`: run after `make world`, it removes the build
+  trees we no longer need, so that the docker build cache stays small.
 * `rpi/`: files shared by the Raspberry Pi images (see below).
 
 ## Updating a kernel configuration
@@ -35,6 +37,7 @@ their value (and the build fails, since it is not interactive). To change
 them, open a shell in the builder stage of an image, for instance:
 ```
 $ docker build --build-arg OS_TYPE=openwrt --build-arg OS_VERSION=<version> \
+        --build-arg KEEP_BUILD_DIR=1 \
         --target openwrt-builder -t openwrt-builder \
         -f base/rpi64/openwrt/Dockerfile .
 $ docker run -it --rm --pull=never openwrt-builder bash
@@ -43,6 +46,9 @@ $ docker run -it --rm --pull=never openwrt-builder bash
 ```
 This updates `env/kernel-config`, which contains the changes of all the
 concatenated files: report the new changes to the appropriate file(s).
+(`KEEP_BUILD_DIR=1` keeps the build trees, which `clean-build-tree.sh`
+removes after `make world` otherwise. This option reruns `make world`.
+Remove image `openwrt-builder` when you are done: it is large.)
 
 ## Raspberry Pi images
 
