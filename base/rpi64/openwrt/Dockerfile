@@ -66,7 +66,12 @@ RUN cat /build-files/openwrt-rpi.config /build-files/openwrt-vpn.config \
 RUN for opt in $(grep '^CONFIG_' /build-files/openwrt-vpn.config); do \
         grep -qx "$opt" .config || { echo "Missing in .config: $opt"; exit 1; }; \
     done
-RUN /build-files/make.sh world
+# Remove the build trees we no longer need, in the same step, so that they
+# are not stored in the docker build cache (see clean-build-tree.sh;
+# use --build-arg KEEP_BUILD_DIR=1 to keep them).
+COPY base/common/openwrt/clean-build-tree.sh /build-files/
+ARG KEEP_BUILD_DIR=0
+RUN /build-files/make.sh world && /build-files/clean-build-tree.sh
 RUN [ ! -f .error_detected ]
 
 # -- Create the image root filesystem --
