@@ -74,10 +74,12 @@ case "$image_kind" in
         arch=arm
         ;;
     "rpi64")
+        # all models boot the rpi-v8 kernel, including the rpi-5-b (the
+        # rpi-2712 kernel uses 16K memory pages, unsupported by nbfs, see
+        # base/common/rpi5-vpn/README.md in the walt-images repository)
         PACKAGES="u-boot-tools raspi-utils raspi-firmware rpi-eeprom \
                   raspberrypi-archive-keyring \
-                  linux-image-rpi-v8 linux-image-rpi-2712 \
-                  linux-headers-rpi-v8 linux-headers-rpi-2712 \
+                  linux-image-rpi-v8 linux-headers-rpi-v8 \
                   $PACKAGES $PACKAGES_RPI5_VPN $PACKAGES_FIRMWARE"
         arch=arm64
         ;;
