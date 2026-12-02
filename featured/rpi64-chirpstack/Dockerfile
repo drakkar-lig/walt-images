@@ -61,14 +61,23 @@ WORKDIR /workdir/openwrt
 COPY featured/rpi32-chirpstack/build-files/openwrt.config \
      /build-files/openwrt.config
 COPY base/rpi64/openwrt/openwrt-vpn.config /build-files/openwrt-vpn.config
+COPY base/common/openwrt/ccache.config /build-files/ccache.config
 RUN /build-files/merge_config.sh -m .config \
-       /build-files/openwrt.config /build-files/openwrt-vpn.config && \
+       /build-files/openwrt.config /build-files/openwrt-vpn.config \
+       /build-files/ccache.config && \
     make defconfig
 # "make defconfig" silently drops unknown options (e.g., a wrong package
 # name), so check that the options of openwrt-vpn.config were kept.
 RUN for opt in $(grep '^CONFIG_' /build-files/openwrt-vpn.config); do \
         grep -qx "$opt" .config || { echo "Missing in .config: $opt"; exit 1; }; \
     done
+
+# ccache: the compiler cache is a docker build cache mount (option
+# "--mount=type=cache" of the compilation steps below), shared by the
+# builds of the openwrt images. Its size is limited here, and the docker
+# build cache garbage collector should keep it (see
+# base/common/openwrt/README.md).
+ENV CCACHE_MAXSIZE=20G
 
 # Kernel configuration changes: the ones of rpi32-chirpstack, and the ones
 # of this image (see build-files/kernel-config).
@@ -83,18 +92,23 @@ RUN mkdir env && \
 # When compiling openwrt as the "root" user,
 # FORCE_UNSAFE_CONFIGURE=1 is needed.
 ARG FORCE_UNSAFE_CONFIGURE=1
-RUN /build-files/make.sh tools/compile
+RUN --mount=type=cache,id=openwrt-ccache,target=/ccache \
+    /build-files/make.sh tools/compile
 RUN [ ! -f .error_detected ]
 RUN /build-files/make.sh download
 RUN [ ! -f .error_detected ]
-RUN /build-files/make.sh toolchain/compile
+RUN --mount=type=cache,id=openwrt-ccache,target=/ccache \
+    /build-files/make.sh toolchain/compile
 RUN [ ! -f .error_detected ]
 # Remove the build trees we no longer need, in the same step, so that they
 # are not stored in the docker build cache (see clean-build-tree.sh;
 # use --build-arg KEEP_BUILD_DIR=1 to keep them).
 COPY base/common/openwrt/clean-build-tree.sh /build-files/
 ARG KEEP_BUILD_DIR=0
-RUN /build-files/make.sh world && /build-files/clean-build-tree.sh
+RUN --mount=type=cache,id=openwrt-ccache,target=/ccache \
+    /build-files/make.sh world && \
+    CCACHE_DIR=/ccache staging_dir/host/bin/ccache --show-stats && \
+    /build-files/clean-build-tree.sh
 RUN [ ! -f .error_detected ]
 
 # 3. Create image root filesystem

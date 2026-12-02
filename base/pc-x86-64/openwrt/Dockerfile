@@ -50,22 +50,31 @@ RUN ./scripts/feeds update -a && \
 # (unlike chirpstack, the openwrt tree has no initial .config file,
 # so we can just copy these files and let "make defconfig" expand them.)
 COPY base/common/openwrt/make.sh base/common/openwrt/openwrt.config \
-     /build-files/
+     base/common/openwrt/ccache.config /build-files/
 COPY base/pc-x86-64/openwrt/build-files/openwrt.config \
      /build-files/openwrt-image.config
-RUN cat /build-files/openwrt.config /build-files/openwrt-image.config \
-        > .config && \
+RUN cat /build-files/openwrt.config /build-files/ccache.config \
+        /build-files/openwrt-image.config > .config && \
     make defconfig
+
+# ccache: the compiler cache is a docker build cache mount (option
+# "--mount=type=cache" of the compilation steps below), shared by the
+# builds of the openwrt images. Its size is limited here, and the docker
+# build cache garbage collector should keep it (see
+# base/common/openwrt/README.md).
+ENV CCACHE_MAXSIZE=20G
 
 # When compiling openwrt as the "root" user,
 # FORCE_UNSAFE_CONFIGURE=1 is needed.
 # See base/common/openwrt/make.sh for how build errors are handled.
 ARG FORCE_UNSAFE_CONFIGURE=1
-RUN /build-files/make.sh tools/compile
+RUN --mount=type=cache,id=openwrt-ccache,target=/ccache \
+    /build-files/make.sh tools/compile
 RUN [ ! -f .error_detected ]
 RUN /build-files/make.sh download
 RUN [ ! -f .error_detected ]
-RUN /build-files/make.sh toolchain/compile
+RUN --mount=type=cache,id=openwrt-ccache,target=/ccache \
+    /build-files/make.sh toolchain/compile
 RUN [ ! -f .error_detected ]
 # The kernel configuration changes are applied last by openwrt (see
 # LINUX_KCONFIG_LIST in include/target.mk): they are the concatenation of
@@ -93,7 +102,10 @@ RUN mkdir -p env && \
 # use --build-arg KEEP_BUILD_DIR=1 to keep them).
 COPY base/common/openwrt/clean-build-tree.sh /build-files/
 ARG KEEP_BUILD_DIR=0
-RUN /build-files/make.sh world && /build-files/clean-build-tree.sh
+RUN --mount=type=cache,id=openwrt-ccache,target=/ccache \
+    /build-files/make.sh world && \
+    CCACHE_DIR=/ccache staging_dir/host/bin/ccache --show-stats && \
+    /build-files/clean-build-tree.sh
 RUN [ ! -f .error_detected ]
 
 # -- Create the image root filesystem --
