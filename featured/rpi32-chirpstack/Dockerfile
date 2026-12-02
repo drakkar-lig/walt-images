@@ -139,6 +139,11 @@ RUN /build-files/rootfs.sh finalize
 # would overwrite /etc/resolv.conf, and the node will not
 # really be an IP gateway anyway
 RUN rm /root/rootfs/etc/rc.d/S*dnsmasq
+# Chirpstack turns the wifi interface into an access point with a
+# well-known key, in a firewall zone which accepts all input traffic: we
+# keep this configuration but disable this access point by default (users
+# may enable it, see this script).
+COPY $SRC_DIR/uci-defaults/99_walt_disable_ap /root/rootfs/etc/uci-defaults/
 # Generate the u-boot files (start.uboot, initramfs-empty.uboot and the
 # FIT image). The scripts work on /boot, so we temporarily move the boot
 # directory of the image there.
