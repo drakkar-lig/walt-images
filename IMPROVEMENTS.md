@@ -763,13 +763,33 @@ must also compare `SIGNED_BOOT` and `BOOT_ORDER`).
 
 ### Plan
 
-1. **SD cache, simple rule** (in progress, 2026-12-08): initramfs rule
-   above (walt-images), marker-file archive (walt-node-boot), and the
-   EEPROM settings (`SIGNED_BOOT=1`, `BOOT_ORDER=0xf71`, single mode) in
-   `walt-vpn-auto-enroll` (walt-python-packages, once it is maintained by
-   the server; branch to decide: v11 after `future-v11`, or
-   `etienne-dev`). Test on rpi5b-vpn (the server must be in enforced
-   mode, i.e. `walt-server-setup --edit-conf` on ibiza: ask first).
+1. **SD cache, simple rule**: **done** on 2026-12-08 (not pushed):
+   - walt-python-packages `etienne-dev` "vpn: single boot mode,
+     enrollment script provided by the server" (inclusion in v11, to be
+     released on 2026-12-16, to be decided);
+   - walt-images `etienne-dev` "rpi5 VPN: SD card cache of the boot
+     files" and "rpi5 VPN: enrollment script provided by the server";
+   - walt-node-boot `master` "rpi: archive rpi-5-vpn-sd-cache.tar.gz"
+     (to be published on the website).
+
+   Tested on rpi5b-vpn (entrypoints of ibiza set to ibiza.imag.fr,
+   server installed with `make install`): with rpi64-openwrt, HTTP boot
+   then copy to the card, then boots from the card (no HTTP download),
+   `walt node boot` to rpi64-chirpstack (older initramfs): card emptied,
+   HTTP boot; the published rpi64-debian (Docker Hub, 2026-04-21) runs
+   the server's script (its service finds `/usr/bin` = `/bin`), which
+   reflashed the EEPROM (`0xf71`, `SIGNED_BOOT=1`), then boots over HTTP
+   ("Already up-to-date"). Not rebuilt/tested: rpi64-debian, rpi64-alpine,
+   rpi64-chirpstack. Images of walt-images now need a server installing
+   `/bin/walt-vpn-auto-enroll` to enroll VPN nodes: set their label
+   `walt.server.minversion` accordingly once the release is decided.
+
+   Observed: `walt node boot rpi5b-vpn rpi64-debian` while the node ran
+   rpi64-chirpstack did not reboot it (soft reboot through
+   walt-net-service; the server already switched the NFS root to the
+   debian image, so the running OpenWrt probably ran debian's `reboot`;
+   no PoE reboot outside the walt network). It had to be power-cycled.
+   To investigate (not related to the SD cache).
 2. **Image VPN features**: label `walt.vpn.features`, server checks at
    `walt node boot`, `boot/rpi-5-b/walt-vpn-features` written at mount
    (see above). Issue #172 proposes a label `walt.vpn.wifi=1`: use a
