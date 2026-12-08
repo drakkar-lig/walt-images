@@ -645,7 +645,9 @@ To do:
 **Design, discussed on 2026-12-08** (not implemented). RPi5 VPN nodes will
 be deployed in distant places, behind 5G gateways (wired ethernet):
 downloading `boot.img` (22-31 MB) at each boot should be avoided. Later
-steps: VPN boot over wifi, and over a mobile network (e.g. 5G hat).
+steps: VPN boot over wifi (walt-python-packages issue #172, which also
+relies on a SD card copy of `boot.img`), and over a mobile network (e.g.
+5G hat).
 
 ### Firmware facts (tested on rpi5b-vpn, bootloader 2025-12-08)
 
@@ -759,7 +761,26 @@ must also compare `SIGNED_BOOT` and `BOOT_ORDER`).
 - Risk: a label becomes wrong if a user replaces the kernel/initramfs in
   `walt image shell` (to be documented).
 
-To do: decide the branch of the walt-python-packages part (v11 after
-`future-v11`, or `etienne-dev`); implement; test on rpi5b-vpn (needs the
-server in enforced mode, i.e. `walt-server-setup --edit-conf` on ibiza:
-ask first).
+### Plan
+
+1. **SD cache, simple rule** (in progress, 2026-12-08): initramfs rule
+   above (walt-images), marker-file archive (walt-node-boot), and the
+   EEPROM settings (`SIGNED_BOOT=1`, `BOOT_ORDER=0xf71`, single mode) in
+   `walt-vpn-auto-enroll` (walt-python-packages, once it is maintained by
+   the server; branch to decide: v11 after `future-v11`, or
+   `etienne-dev`). Test on rpi5b-vpn (the server must be in enforced
+   mode, i.e. `walt-server-setup --edit-conf` on ibiza: ask first).
+2. **Image VPN features**: label `walt.vpn.features`, server checks at
+   `walt node boot`, `boot/rpi-5-b/walt-vpn-features` written at mount
+   (see above). Issue #172 proposes a label `walt.vpn.wifi=1`: use a
+   feature of `walt.vpn.features` instead.
+3. **Early download** (needs 2): when the card's `boot.img` is stale,
+   the initramfs reads the features of the target image; if it has
+   `sd-cache`, it downloads the new `boot.img` + `boot.sig` to the card
+   (checking the sha256) and reboots from the card: one download per
+   change of image instead of two. Otherwise (older image) it keeps the
+   simple rule (erase, reboot, HTTP boot). This step is required for
+   the wifi boot of issue #172: the firmware cannot HTTP-boot over wifi,
+   so erasing the card would leave the node unable to boot. In that
+   case, if the target image cannot boot over wifi, the node keeps its
+   card and waits (as described in the issue).
