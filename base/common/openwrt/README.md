@@ -162,9 +162,10 @@ VPN scripts of overlay `rpi5-vpn`, shared by these images (see
   and starts `walt-init` (see `base/rpi64/openwrt/initramfs/init`). On
   other models, and on Raspberry Pi 5 nodes which are not VPN nodes, it
   just mounts the NFS root.
-* The service `/etc/init.d/walt-vpn-auto-enroll` enrolls the node in the
-  VPN on first boot, and updates the VPN settings stored in its EEPROM
-  when they change on server side.
+* The service `/etc/init.d/walt-vpn-auto-enroll` runs
+  `/bin/walt-vpn-auto-enroll` (overridden by WalT servers v11 and later), which
+  enrolls the node in the VPN on first boot, and updates the VPN settings
+  stored in its EEPROM when they change on server side.
 * `/boot/update-boot-files.sh` generates `/boot/rpi-5-b/boot.img`, the FAT
   image downloaded by VPN nodes over HTTP. It must be run again after
   modifying the boot files (see `/boot/common-rpi/IMPORTANT.md`).

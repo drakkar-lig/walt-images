@@ -152,8 +152,10 @@ RUN STAGING_DIR=$(realpath staging_dir) && export STAGING_DIR && \
     $(ls staging_dir/toolchain-*/bin/*-openwrt-linux-musl-gcc) -O2 \
         -o /root/rootfs/usr/bin/tap-wrap \
         /root/rootfs/usr/share/walt-vpn/tap-wrap.c
+# (/bin/walt-vpn-auto-enroll: WalT servers >= v11 override it there)
 RUN ln -s ../init.d/walt-vpn-auto-enroll \
           /root/rootfs/etc/rc.d/S99walt-vpn-auto-enroll && \
+    mv /root/rootfs/usr/bin/walt-vpn-auto-enroll /root/rootfs/bin/ && \
     ln -s flashrom-spi /root/rootfs/usr/sbin/flashrom && \
     sed -i -e 's/^root:[^:]*:/root:*:/' /root/rootfs/etc/shadow
 # Generate the initramfs (see base/rpi64/openwrt/initramfs/init); it loads

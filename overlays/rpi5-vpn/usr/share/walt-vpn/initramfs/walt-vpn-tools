@@ -38,15 +38,9 @@ walt_vpn_enabled() {
         return 1  # false, RPi 5 not set up for VPN yet
     fi
     # The board is VPN-enabled
-    # However, if boot-mode is permissive and we are
-    # booting in a walt network, let's boot without the VPN.
-    if [ "${DNSDOMAIN}" = "walt" ]
-    then
-        if [ "$(read_eeprom_variable WALT_VPN_BOOT_MODE)" = "permissive" ]
-        then
-            return 1  # false, booting from inside a WalT network
-        fi
-    fi
+    # (before WalT v11, there was a "permissive" VPN boot mode, which let
+    # VPN nodes boot without the VPN in a walt network; VPN nodes now
+    # always use the "enforced" mode)
     return 0  # true, we will use the VPN
 }
 

@@ -1,4 +1,16 @@
 #!/bin/sh
+# WalT servers v11 and later replace this file with their own version
+# when they mount the image ([image-root]:/bin/walt-vpn-auto-enroll; see
+# server/walt/server/mount/walt-vpn-auto-enroll in walt-python-packages),
+# so that it always matches their HTTP API.
+# This version is only used with WalT v10 servers, which do not install
+# it, and it is REQUIRED for supporting them (an image without it must
+# specify LABEL walt.server.minversion="11" or higher). It must remain
+# compatible with the HTTP API of WalT v10, so do not modify it (it is
+# the script of image waltplatform/rpi64-debian:trixie); the server's
+# version is the one that evolves.
+# It must be at /bin/walt-vpn-auto-enroll: images whose /bin is not
+# /usr/bin move it there at build time.
 set -e
 
 CURL_PREFER_HEADER="Prefer: errors=text-only"

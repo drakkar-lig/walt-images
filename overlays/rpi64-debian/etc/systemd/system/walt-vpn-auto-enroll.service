@@ -5,7 +5,7 @@ After=multi-user.target
 ConditionVirtualization=no
 
 [Service]
-ExecStart=walt-vpn-auto-enroll
+ExecStart=/bin/walt-vpn-auto-enroll
 Type=simple
 RemainAfterExit=yes
 
