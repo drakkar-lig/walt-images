@@ -53,3 +53,120 @@ walt_vpn_enabled() {
 get_vpn_mac() {
     echo -n "$(read_eeprom_variable WALT_VPN_MAC)"
 }
+
+# SD card cache of boot.img and boot.sig (see the WalT documentation,
+# vpn-boot.md): with SIGNED_BOOT=1 in the EEPROM config, the firmware
+# boots boot.img and boot.sig from the SD card if their signature is
+# valid, and HTTP-boots otherwise. Only a FAT card holding the marker
+# file below (see walt-node-boot, archive rpi-5-vpn-sd-cache.tar.gz) is
+# used.
+WALT_VPN_SD_DEV="/dev/mmcblk0p1"
+WALT_VPN_SD_MNT="/walt-vpn-sd"
+WALT_VPN_SD_MARKER="WALT-VPN-BOOT-CACHE.txt"
+
+# boot source of the firmware (BOOT_ORDER codes: 1 for SD card, 7 for HTTP)
+get_boot_source() {
+    hexdump -v -e '1/1 "%02x"' /proc/device-tree/chosen/bootloader/boot-mode \
+        2>/dev/null
+}
+
+walt_vpn_http_get() {
+    if command -v wget >/dev/null
+    then
+        wget -q -O "$2" "$1"
+    else
+        curl -fsS -o "$2" "$1"
+    fi
+}
+
+# usage: walt_vpn_sd_cache_update <server-ip> sd|http
+# (runs in a subshell, in the mount directory of the card)
+# return code 2 means the node should reboot
+walt_vpn_sd_cache_update() {
+    [ -e "$WALT_VPN_SD_MARKER" ] || return 0
+    url="http://$1/$(read_eeprom_variable HTTP_PATH)"
+    rm -f boot.img.new boot.sig.new
+    if ! walt_vpn_http_get "$url/boot.sig" boot.sig.new
+    then
+        echo "WalT VPN: could not download boot.sig." >&2
+        rm -f boot.sig.new
+        return 0
+    fi
+    # the first line of boot.sig is the sha256 of boot.img (the other
+    # lines may change when the server signs the same boot.img again)
+    sha256="$(head -n 1 boot.sig.new)"
+    if [ "$2" = "sd" ]
+    then
+        if [ "$(head -n 1 boot.sig 2>/dev/null)" = "$sha256" ]
+        then
+            rm -f boot.sig.new
+            return 0    # up to date
+        fi
+        # the node was directed to another image (e.g. walt node boot):
+        # remove the files of the card, then the firmware HTTP-boots the
+        # right image, and its initramfs fills the card again (if it
+        # supports this cache).
+        echo "WalT VPN: boot files of the SD card are outdated," \
+             "removing them and rebooting." >&2
+        rm -f boot.img boot.sig boot.sig.new
+        return 2
+    fi
+    # HTTP boot: the firmware tried the card first, so it has no valid
+    # copy. Copy the boot files the server currently serves (i.e., the
+    # ones we booted).
+    echo "WalT VPN: copying the boot files to the SD card." >&2
+    rm -f boot.img boot.sig
+    if ! walt_vpn_http_get "$url/boot.img" boot.img.new || \
+       [ "$(sha256sum boot.img.new | cut -d ' ' -f 1)" != "$sha256" ]
+    then
+        echo "WalT VPN: could not download boot.img." >&2
+        rm -f boot.img.new boot.sig.new
+        return 0
+    fi
+    # boot.sig last: until it is there, the firmware ignores the card
+    mv boot.img.new boot.img
+    mv boot.sig.new boot.sig
+}
+
+# usage: walt_vpn_sd_cache <server-ip>
+# Update the cache of the SD card, if any (failures are only logged, and
+# the node continues booting). The node must be in the WalT network; the
+# IP address of the server (given by DHCP) is used instead of server.walt,
+# because the DNS configuration of the initramfs may still be the one of
+# the local network.
+walt_vpn_sd_cache() {
+    [ "$(read_eeprom_variable SIGNED_BOOT)" = "1" ] || return 0
+    case "$(get_boot_source)" in
+        00000001) boot_source="sd" ;;
+        00000007) boot_source="http" ;;
+        *)        return 0 ;;
+    esac
+    # load the drivers if they are modules (debian, alpine), and give
+    # the SD card driver a few seconds to detect the card
+    if command -v modprobe >/dev/null
+    then
+        modprobe -q -a sdhci-brcmstb mmc_block vfat nls_cp437 \
+            nls_iso8859-1 2>/dev/null
+    fi
+    for i in 1 2 3 4 5
+    do
+        [ -b "$WALT_VPN_SD_DEV" ] && break
+        sleep 1
+    done
+    [ -b "$WALT_VPN_SD_DEV" ] || return 0
+    mkdir -p "$WALT_VPN_SD_MNT"
+    if ! mount -t vfat "$WALT_VPN_SD_DEV" "$WALT_VPN_SD_MNT"
+    then
+        echo "WalT VPN: could not mount the SD card." >&2
+        return 0
+    fi
+    ( cd "$WALT_VPN_SD_MNT" && walt_vpn_sd_cache_update "$1" "$boot_source" )
+    rc=$?
+    umount "$WALT_VPN_SD_MNT"
+    if [ "$rc" = 2 ]
+    then
+        sync
+        reboot -f
+    fi
+    return 0
+}

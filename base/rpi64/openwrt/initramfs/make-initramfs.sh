@@ -8,7 +8,8 @@
 # The optional <module> arguments are kernel modules of <rootfs> (e.g.
 # "tun", when the kernel does not include the TUN driver) to copy to the
 # initramfs, at /lib/modules/<kernel-version>/<module>.ko: the init script
-# loads them.
+# loads them. The modules of OPTIONAL_MODULES are copied too if the
+# kernel does not include them.
 # Runs on the build host, thus it does not execute the binaries of
 # <rootfs> (the libraries are found using readelf).
 set -e
@@ -19,7 +20,11 @@ OUTPUT="$(realpath "$2")"
 shift 2
 MODULES="$*"
 BINARIES="/bin/busybox /usr/bin/ssh /usr/bin/ssh-agent /usr/bin/ssh-add
-          /usr/bin/tap-wrap"
+          /usr/bin/tap-wrap /usr/bin/curl"
+# SD card cache of the boot files (FAT filesystem; see walt-vpn-tools)
+# (the init script loads the modules in alphabetical order: fat before
+# vfat)
+OPTIONAL_MODULES="fat vfat nls_cp437 nls_iso8859-1"
 LIB_DIRS="/lib /usr/lib"
 
 INITRAMFS="$(mktemp -d)"
@@ -125,6 +130,13 @@ done
 # kernel modules
 # (kmodloader fails if /lib/modules/<kernel-version> does not exist, even
 # when given the path of a module)
+for module in $OPTIONAL_MODULES
+do
+    if ls "$ROOTFS"/lib/modules/*/"$module.ko" >/dev/null 2>&1
+    then
+        MODULES="$MODULES $module"
+    fi
+done
 for module in $MODULES
 do
     path="$(ls "$ROOTFS"/lib/modules/*/"$module.ko" 2>/dev/null | head -n 1)"

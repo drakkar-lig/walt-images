@@ -10,6 +10,8 @@ which support it (paths below are relative to the overlay):
   EEPROM configuration, establish the SSH tunnel, or check the WalT server
   when the node boots inside a walt network). Both files must be in the
   same directory of the initramfs.
+  `walt-vpn-tools` also manages the SD card cache of the boot files
+  (`walt_vpn_sd_cache`, see below).
 * `usr/share/walt-vpn/tap-wrap.c`: TAP interface of the tunnel, compiled
   at image build time to `/usr/bin/tap-wrap`.
 * `usr/bin/walt-vpn-auto-enroll`: enrolls the node on first boot, and
@@ -46,6 +48,33 @@ already rejects the traffic of interfaces other than the walt network one
 These images keep the root password locked, since the EEPROM of a VPN node
 holds its VPN credentials (no passwordless root login on the serial
 console).
+
+## SD card cache of the boot files
+
+The enrollment script sets `SIGNED_BOOT=1` and `BOOT_ORDER=0xf71` (SD
+card, then HTTP boot) in the EEPROM: the firmware boots `boot.img` and
+`boot.sig` from the SD card if their signature is valid (checked with the
+public key stored in the EEPROM), and HTTP-boots otherwise. Only a FAT
+card holding the file `WALT-VPN-BOOT-CACHE.txt` is used (walt-node-boot
+archive `rpi-5-vpn-sd-cache.tar.gz`). Once the node is in the WalT
+network, the initramfs calls `walt_vpn_sd_cache`, which downloads the
+server's current `boot.sig` (`http://<server-ip>/<HTTP_PATH>/boot.sig`,
+with the server IP given by DHCP; the first line of a `boot.sig` file is
+the sha256 of its `boot.img`), then:
+* if the node booted from the card
+  (`/proc/device-tree/chosen/bootloader/boot-mode` is 1), and the first
+  line of the card's `boot.sig` differs from the one of the server's
+  `boot.sig`: the node was directed to another image, so it removes
+  `boot.img` and `boot.sig` from the card and reboots (the firmware then
+  HTTP-boots the right image);
+* if the node booted over HTTP (`boot-mode` 7): the card has no valid
+  copy, so it downloads `boot.img`, checks its sha256 and writes both
+  files to the card.
+
+So only images supporting this cache write to the card, and only their
+own boot files. Failures are logged and the node continues booting.
+The initramfs needs `hexdump`, `sha256sum`, `wget` or `curl`, and the SD
+card and FAT drivers.
 
 ## Kernel of `rpi64-debian` on the Raspberry Pi 5
 

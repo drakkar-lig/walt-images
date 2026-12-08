@@ -190,6 +190,9 @@ walt_vpn_setup() {
 exec nc -s "$dhcp_ip" "\$@"
 EOF_NC
         fi
+        # SD card cache of the boot files (may reboot the node)
+        . /tmp/walt-dhcp.env
+        walt_vpn_sd_cache "$dhcp_server"
 }
 
 # parse arguments
