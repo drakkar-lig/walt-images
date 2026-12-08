@@ -109,6 +109,8 @@ kernel/fs/nls/nls_cp437.ko*
 kernel/fs/nls/nls_iso8859-1.ko*
 EOF
     WALT_VPN_FEATURE="walt-vpn"
+    # /bin/walt-vpn-auto-enroll: WalT servers >= v11 override it there
+    mv /usr/bin/walt-vpn-auto-enroll /bin/
     rc-update add walt-vpn-auto-enroll default
     rc-update add walt-sshd-listen-address default  # sshd on walt-net only
 fi

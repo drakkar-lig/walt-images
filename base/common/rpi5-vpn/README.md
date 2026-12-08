@@ -18,7 +18,22 @@ which support it (paths below are relative to the overlay):
   updates the VPN settings stored in its EEPROM when they change on server
   side (it needs curl, ssh-keygen, ssh-keyscan, rpi-eeprom-config with
   pycryptodomex, rpi-eeprom-update and the EEPROM image of the Pi 5,
-  flashrom).
+  flashrom). The services of the images run `/bin/walt-vpn-auto-enroll`
+  (on debian, `/bin` is `/usr/bin`; the other images move the script to
+  `/bin` at build time). This script may come from two places:
+  * WalT servers v11 and later install their own version there when they
+    mount the image (see `server/walt/server/mount/` in
+    walt-python-packages), so that it always matches their HTTP API; it
+    replaces the one of the image;
+  * WalT v10 servers do not install it, so supporting them **requires**
+    the image to embed its own version: this file. It must remain
+    compatible with the HTTP API of WalT v10, so do not modify it (it is
+    the script of `waltplatform/rpi64-debian:trixie`, plus a comment at
+    the top); the server's version is the one that evolves. An image
+    without this embedded version **must** specify
+    `LABEL walt.server.minversion="11"` (or higher). Note that
+    `rpi64-debian` is the default image of Raspberry Pi 5 nodes, also for
+    WalT v10 servers.
 * `usr/share/walt-vpn/update-boot-img.sh`: generates the FAT image
   `/boot/rpi-5-b/boot.img` (HTTP boot) from the files of `/boot/rpi-5-b`
   (it needs mtools and mkfs.vfat). It is called by `/boot/update-boot-files.sh`

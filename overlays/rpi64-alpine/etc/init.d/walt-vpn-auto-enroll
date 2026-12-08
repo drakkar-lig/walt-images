@@ -2,9 +2,10 @@
 #
 # Raspberry Pi 5 nodes: enroll the node in the WalT VPN on first boot,
 # and update the VPN settings stored in its EEPROM when they change on
-# server side (see /usr/bin/walt-vpn-auto-enroll and the WalT
-# documentation, vpn-boot.md). The script exits immediately when not
-# running on a Raspberry Pi 5 (e.g., in "walt image shell").
+# server side (see /bin/walt-vpn-auto-enroll, overridden by WalT servers
+# v11 and later, and the WalT documentation, vpn-boot.md). The script exits
+# immediately when not running on a Raspberry Pi 5 (e.g., in "walt image
+# shell").
 # The script runs once in the background (not a daemon); its results
 # are also reported in the walt logs (walt-log-echo).
 
@@ -16,6 +17,6 @@ depend() {
 
 start() {
 	ebegin "Starting walt-vpn-auto-enroll"
-	(/usr/bin/walt-vpn-auto-enroll 2>&1 | logger -t walt-vpn-auto-enroll) &
+	(/bin/walt-vpn-auto-enroll 2>&1 | logger -t walt-vpn-auto-enroll) &
 	eend 0
 }

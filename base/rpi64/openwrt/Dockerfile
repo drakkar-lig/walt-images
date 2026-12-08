@@ -116,8 +116,10 @@ RUN STAGING_DIR=$(realpath staging_dir) && export STAGING_DIR && \
         /root/rootfs/usr/share/walt-vpn/tap-wrap.c
 # (walt-vpn-auto-enroll calls "flashrom", which is named flashrom-spi in
 # the openwrt package we use)
+# (/bin/walt-vpn-auto-enroll: WalT servers >= v11 override it there)
 RUN ln -s ../init.d/walt-vpn-auto-enroll \
           /root/rootfs/etc/rc.d/S99walt-vpn-auto-enroll && \
+    mv /root/rootfs/usr/bin/walt-vpn-auto-enroll /root/rootfs/bin/ && \
     ln -s flashrom-spi /root/rootfs/usr/sbin/flashrom && \
     sed -i -e 's/^root:[^:]*:/root:*:/' /root/rootfs/etc/shadow
 # Generate the initramfs (see initramfs/init: network setup, VPN tunnel
