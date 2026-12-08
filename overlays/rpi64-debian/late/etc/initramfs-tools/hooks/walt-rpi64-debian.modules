@@ -1,1 +1,1 @@
-tun nvmem-rmem
+tun nvmem-rmem sdhci-brcmstb mmc_block vfat nls_cp437 nls_iso8859-1

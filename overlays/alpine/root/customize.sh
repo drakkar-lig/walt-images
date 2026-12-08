@@ -102,6 +102,11 @@ EOF
     cat > /etc/mkinitfs/features.d/walt-vpn.modules << EOF
 kernel/drivers/net/tun.ko*
 kernel/drivers/nvmem/nvmem-rmem.ko*
+kernel/drivers/mmc/core/mmc_block.ko*
+kernel/drivers/mmc/host/sdhci*.ko*
+kernel/fs/fat/*
+kernel/fs/nls/nls_cp437.ko*
+kernel/fs/nls/nls_iso8859-1.ko*
 EOF
     WALT_VPN_FEATURE="walt-vpn"
     rc-update add walt-vpn-auto-enroll default

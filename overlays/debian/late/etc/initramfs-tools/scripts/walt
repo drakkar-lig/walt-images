@@ -114,6 +114,8 @@ walt_mount_root_impl()
                 # prepare /run/nc-custom.sh
                 write_nc_custom "${IPV4ADDR}"
             fi
+            # SD card cache of the boot files (may reboot the node)
+            walt_vpn_sd_cache "${ROOTSERVER}"
         fi
     fi
 
