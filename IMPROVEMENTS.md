@@ -639,3 +639,127 @@ To do:
 - rpi64-debian must be republished with this fix (rebuilt locally on
   2026-11-25 at about 17:20).
 - check the walt-server-vpn traceback.
+
+## 21. RPi5 VPN nodes: boot.img cache on a SD card, VPN evolutions
+
+**Design, discussed on 2026-12-08** (not implemented). RPi5 VPN nodes will
+be deployed in distant places, behind 5G gateways (wired ethernet):
+downloading `boot.img` (22-31 MB) at each boot should be avoided. Later
+steps: VPN boot over wifi, and over a mobile network (e.g. 5G hat).
+
+### Firmware facts (tested on rpi5b-vpn, bootloader 2025-12-08)
+
+- With `SIGNED_BOOT=1` in the EEPROM config and only the customer key of
+  the EEPROM (`rpi-eeprom-config -p`, no OTP key: "Customer key hash
+  000...0"), the firmware boots a SD card holding only `boot.img` and
+  `boot.sig` (no `config.txt` or `boot_ramdisk=1` needed) and verifies
+  the signature. In the device tree, `chosen/bootloader/boot-mode` is 1
+  (SD; 7 for HTTP) and a property `signed` (1) appears.
+- With a corrupted `boot.img`: "Bad signature boot.img", "Error 12
+  loading boot.img", then the next mode of `BOOT_ORDER` (HTTP boot) is
+  used. Verifying a 22 MB `boot.img` takes about 2 s.
+- `chosen/bootloader/boot_img_sha256` is not exposed (rpi-eeprom release
+  notes: "if signed boot is enabled", probably meaning OTP secure boot).
+  It will not be used.
+- HTTP boot is always signed, whatever `SIGNED_BOOT`.
+- EEPROM backup and console log of the tests:
+  `ibiza:/root/rpi5b-vpn-eeprom-test/` (the EEPROM was restored).
+
+### SD card cache
+
+- A dedicated SD card (never the recovery SD card, which is reused for
+  several nodes): FAT32, prepared from a new walt-node-boot archive which
+  holds a marker file (e.g. `WALT-VPN-BOOT-CACHE.txt`, explaining what the
+  card is for). The node only writes to a card holding this marker.
+- EEPROM: `SIGNED_BOOT=1`, `BOOT_ORDER=0xf71` (SD, then HTTP).
+- One rule in the initramfs, once the node is in the walt network
+  (shell-based only, no other path):
+  - booted image: if `boot-mode` is 1 (SD), the one whose sha256 is the
+    first line of the card's `boot.sig`; if 7 (HTTP), the server's
+    current one;
+  - if it is not the server's current one (first line of the server's
+    `boot.sig`, `/walt-vpn/per-ip/<ip>/boot.sig`): remove `boot.img` and
+    `boot.sig` from the card and reboot (the firmware then HTTP-boots
+    the right image);
+  - after an HTTP boot, if the card has the marker but no valid cache:
+    download `boot.img` and `boot.sig`, check that the sha256 of
+    `boot.img` is the first line of `boot.sig`, write them (temporary
+    names, then rename), and continue booting (no reboot);
+  - on any failure (no card, card full, download error): log it and
+    boot as today.
+- So only images supporting the cache write to the card, and they only
+  write their own `boot.img`: older images (e.g. the published
+  rpi64-debian) never do, and booting one of them from a cache-capable
+  image empties the card. No "sd-cache" image feature is needed.
+- Cost: a change of image (`walt node boot`) downloads `boot.img` twice
+  (HTTP boot, then cache); other boots only download `boot.sig` (602
+  bytes).
+- The shared function goes into `walt-vpn-tools`, called by the 3
+  initramfs (debian `scripts/walt`, openwrt `init` also used by
+  chirpstack, alpine mkinitfs). Each needs the SD card (mmc) and vfat
+  drivers.
+
+### Single VPN boot mode
+
+The permissive mode is removed: it cannot use the SD cache
+(`SIGNED_BOOT=1` also applies to TFTP, so it would lose its unsigned
+fallbacks), and the enforced mode with the SD cache covers its main
+benefit (booting when the HTTP entrypoint is down). A board moved to
+another platform uses the recovery SD card. In walt-python-packages:
+remove the setting from `walt-server-setup`, keep `node-conf/boot-mode`
+answering `enforced` for older images, update `vpn.md`,
+`vpn-security.md`, `vpn-boot.md`. Already enrolled nodes reflash their
+EEPROM at the next boot (`walt-vpn-auto-enroll` compares the mode, and
+must also compare `SIGNED_BOOT` and `BOOT_ORDER`).
+
+### walt-vpn-auto-enroll maintained by the server
+
+- Move it to the server's `NODE_SCRIPTS` (`mount/setup.py`), installed in
+  `/bin`. On debian (merged `/usr`) it overwrites
+  `/usr/bin/walt-vpn-auto-enroll`, and the systemd unit of the published
+  rpi64-debian runs `ExecStart=walt-vpn-auto-enroll` (path lookup), so
+  this image runs the server's version without being rebuilt. Other
+  images (not published) point their service to
+  `/bin/walt-vpn-auto-enroll`, with a guard for older servers
+  (e.g. `ConditionPathExists`).
+- It stays in sync with the httpd endpoints (`/walt-vpn/node-conf/*`,
+  `/walt-vpn/enroll`), and changes (e.g. the removal of the permissive
+  mode) need no image republication.
+- Contract with images, to be written in the script header: only use the
+  tools of the published rpi64-debian (`curl`, `ssh-keygen`,
+  `ssh-keyscan`, `rpi-eeprom-config` with pycryptodomex,
+  `rpi-eeprom-update`, `flashrom`, the server's `walt-log-*`).
+  Accepting a plain POST body for the enrollment (besides multipart)
+  would allow busybox `wget --post-file` instead of curl.
+- Possible later step: the server builds the EEPROM image (no python in
+  images); but the node's private key is part of the EEPROM config.
+- The initramfs part (`walt-vpn-client`, `walt-vpn-tools`, cache rule)
+  stays in images (inside the signed `boot.img`). So the server keeps
+  answering the requests of older initramfs (`node-conf/*`, ssh
+  `check-in-walt-net`, `per-ip` boot files).
+
+### Image VPN features (for wifi, 5G...)
+
+- Dockerfile `LABEL walt.vpn.features="wifi-boot,5g-boot"`
+  (comma-separated like `walt.node.models`; missing label = no feature;
+  plain ethernet VPN boot is the baseline, never listed). Labels are
+  readable without mounting the image (like the checks of
+  `walt.node.models` in `imagecheck.py`, `clone.py`, `search.py`), and
+  inherited by images built `FROM` it. `/etc/walt/image.spec` serves
+  another purpose (server/image features matched at setup, needs a
+  mount).
+- Features required by the node (how it reaches the network: wifi, 5G):
+  the server records them (e.g. at enrollment) and checks them at
+  `walt node boot` (clear error if the image lacks them).
+- If a node needs to read features of the target image in its
+  initramfs: at mount, `setup()` writes `boot/rpi-5-b/walt-vpn-features`
+  from the label (one feature per line, empty if no label), served by
+  the existing `per-ip` route. The mount code needs the image labels
+  (`podman image inspect`, or given by the caller).
+- Risk: a label becomes wrong if a user replaces the kernel/initramfs in
+  `walt image shell` (to be documented).
+
+To do: decide the branch of the walt-python-packages part (v11 after
+`future-v11`, or `etienne-dev`); implement; test on rpi5b-vpn (needs the
+server in enforced mode, i.e. `walt-server-setup --edit-conf` on ibiza:
+ask first).
