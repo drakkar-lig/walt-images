@@ -900,3 +900,14 @@ must also compare `SIGNED_BOOT` and `BOOT_ORDER`).
    - Tests on rpi5b-vpn: simulate "no ethernet" by disabling the data
      link of switch port 8 while keeping PoE (to be checked), with a
      Wi-Fi network provided by the user.
+   - Status (2026-12-09): server part done (walt-python-packages commit
+     "vpn: VPN link of nodes, Wi-Fi settings (VPN boot over Wi-Fi)":
+     settings, `node-conf/vpn-link` and `node-conf/wifi` endpoints,
+     enrollment script, checks, docs) and tested live, except the
+     EEPROM reflash with Wi-Fi settings. `rpi64-openwrt` initramfs done
+     (walt-images commit "rpi5 VPN: VPN boot over Wi-Fi (rpi64-openwrt,
+     feature wifi-boot)"): ethernet boot re-tested OK; Wi-Fi start
+     tested on the running node up to the association (no access point
+     yet). To test with a real access point: association, DHCP, VPN,
+     lease renewal, and that OpenWrt's netifd/wpad does not disturb
+     `wlan0` (it sets an empty config on phy0 at boot).
