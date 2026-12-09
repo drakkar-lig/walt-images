@@ -38,17 +38,26 @@ RTKBase) are pinned in `env.py` (`PINNED_VERSIONS`).
 
 ## nbfs clients
 
-Images `pc-x86-64-debian` and `rpi64-debian` mount their root filesystem
-with the nbfs kernel client. Its sources (GPL-2.0-or-later) are in overlay
+Depending on the image, nodes mount their root filesystem with:
+* the nbfs kernel client: `pc-x86-64-debian` and `rpi64-debian`;
+* the nbfs fuse client, `mount.nbfs` (overlays `mount.nbfs.<arch>`):
+  `rpi64-alpine`;
+* NFS: the other images.
+
+The server uses nbfs only for images declaring an nbfs feature in
+`/etc/walt/image.spec` (overlays `spec-nbfs` and `spec-ipxe-nbfs`). To
+check an image, look at this file with `walt image shell`; on a booted
+node, `mount` shows the type of the root filesystem.
+
+The sources of the nbfs kernel client (GPL-2.0-or-later) are in overlay
 `nbfs-dkms`, as archive `/root/nbfs-kernel-client.tar.gz`: `customize.sh`
 extracts it as `/usr/src/nbfs-<version>`, builds the module with DKMS for
 each kernel of the image, and the initramfs loads it (see `hooks/walt`).
-These images declare the nbfs feature `nbfs-251126`, the one of WalT
+The images using it declare the nbfs feature `nbfs-251126`, the one of WalT
 servers supporting this client. The root is mounted with option
 `errors=panic` (see `scripts/walt`): when the nbfs connection is lost
 (e.g. the server restarted nbfsd), the kernel panics and the node reboots
-(kernel parameter `panic=`). The other images use the fuse client,
-`mount.nbfs` (overlays `mount.nbfs.<arch>`).
+(kernel parameter `panic=`).
 
 To update the kernel client, replace the archive with the one built by
 `make tarball-kernel-client` (nbfs repository):
