@@ -8,8 +8,11 @@
 # The optional <module> arguments are kernel modules of <rootfs> (e.g.
 # "tun", when the kernel does not include the TUN driver) to copy to the
 # initramfs, at /lib/modules/<kernel-version>/<module>.ko: the init script
-# loads them. The modules of OPTIONAL_MODULES are copied too if the
-# kernel does not include them.
+# loads them (they are listed in /etc/initramfs-modules). The modules of
+# OPTIONAL_MODULES are copied too if the kernel does not include them.
+# If the image supports Wi-Fi (wpa_supplicant and the driver of the Wi-Fi
+# chip of the Raspberry Pi 5), the files needed for the VPN over Wi-Fi
+# are copied too (see walt-vpn-tools).
 # Runs on the build host, thus it does not execute the binaries of
 # <rootfs> (the libraries are found using readelf).
 set -e
@@ -25,6 +28,13 @@ BINARIES="/bin/busybox /usr/bin/ssh /usr/bin/ssh-agent /usr/bin/ssh-add
 # (the init script loads the modules in alphabetical order: fat before
 # vfat)
 OPTIONAL_MODULES="fat vfat nls_cp437 nls_iso8859-1"
+# VPN over Wi-Fi: these modules are not loaded at startup, but with
+# "modprobe brcmfmac" (kmodloader loads the dependencies, and brcmfmac
+# loads its vendor module, e.g. brcmfmac-wcc, with modprobe too).
+WIFI_MODULES="compat cfg80211 brcmutil brcmfmac brcmfmac-wcc brcmfmac-cyw"
+WIFI_FILES="/usr/sbin/wpa_supplicant /lib/firmware/regulatory.db
+            /lib/firmware/brcm/brcmfmac43455-sdio.*
+            /lib/firmware/cypress/cyfmac43455-sdio.*"
 LIB_DIRS="/lib /usr/lib"
 
 INITRAMFS="$(mktemp -d)"
@@ -149,13 +159,42 @@ do
     mkdir -p "$kdir"
     cp "$path" "$kdir/"
 done
-if [ -n "$MODULES" ]
+mkdir -p etc
+echo $MODULES > etc/initramfs-modules
+WIFI=""
+if [ -e "$ROOTFS/usr/sbin/wpa_supplicant" ] &&
+   ls "$ROOTFS"/lib/modules/*/brcmfmac.ko >/dev/null 2>&1
 then
-    # openwrt's insmod is kmodloader (it acts according to its name)
+    WIFI=1
+    for module in $WIFI_MODULES
+    do
+        path="$(ls "$ROOTFS"/lib/modules/*/"$module.ko" | head -n 1)"
+        kdir="lib/modules/$(basename "$(dirname "$path")")"
+        mkdir -p "$kdir"
+        cp "$path" "$kdir/"
+    done
+    for pattern in $WIFI_FILES
+    do
+        for path in "$ROOTFS"$pattern
+        do
+            copy_file "${path#$ROOTFS}"
+        done
+    done
+    # wpa_supplicant is a symlink to the multi-call binary wpad
+    # (copy_file copied the symlink only)
+    rm usr/sbin/wpa_supplicant
+    cp "$ROOTFS/$(resolve /usr/sbin/wpa_supplicant)" usr/sbin/wpa_supplicant
+    copy_deps /usr/sbin/wpa_supplicant
+fi
+if [ -n "$MODULES$WIFI" ]
+then
+    # openwrt's insmod and modprobe are kmodloader (it acts according to
+    # its name)
     mkdir -p sbin
     cp "$ROOTFS/sbin/kmodloader" sbin/
     copy_deps /sbin/kmodloader
     ln -sf kmodloader sbin/insmod
+    ln -sf kmodloader sbin/modprobe
 fi
 
 mkdir -p proc sys dev run etc root tmp newroot scripts

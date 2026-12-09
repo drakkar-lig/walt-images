@@ -4,6 +4,9 @@
 # in /run/net-<interface>.conf, with the same variable names as the
 # "ipconfig" tool of debian's initramfs (the VPN scripts of overlay
 # rpi5-vpn expect them).
+# Over Wi-Fi, udhcpc keeps running to renew the lease (see walt-vpn-tools):
+# a renewal keeping the same address does not reconfigure the interface,
+# which would disturb the VPN tunnel.
 
 case "$1" in
     deconfig)
@@ -11,13 +14,16 @@ case "$1" in
         ip link set up dev "$interface"
         ;;
     bound|renew)
-        ip -4 addr flush dev "$interface"
-        ip -4 addr add "$ip/$mask" dev "$interface"
-        for r in $router
-        do
-            ip -4 route add default via "$r" dev "$interface"
-            break
-        done
+        if ! ip -4 addr show dev "$interface" | grep -q " $ip/$mask "
+        then
+            ip -4 addr flush dev "$interface"
+            ip -4 addr add "$ip/$mask" dev "$interface"
+            for r in $router
+            do
+                ip -4 route add default via "$r" dev "$interface"
+                break
+            done
+        fi
         set -- $dns
         cat > "/run/net-${interface}.conf" << CONF
 DEVICE='$interface'

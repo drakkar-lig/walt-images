@@ -109,6 +109,29 @@ the node continues booting.
 The initramfs needs `hexdump`, `sha256sum`, `wget` or `curl`, and the SD
 card and FAT drivers.
 
+## VPN over Wi-Fi
+
+A node with `WALT_VPN_LINK=wifi` in its EEPROM (node setting
+`vpn.link=wifi`, see `vpn-boot.md`, section 5) boots from the SD card
+(the firmware cannot HTTP-boot over Wi-Fi), and its initramfs only uses
+Wi-Fi: `walt_vpn_wifi_start` loads the driver (`modprobe brcmfmac`),
+starts `wpa_supplicant` with the SSID and WPA key of the EEPROM
+(`WALT_VPN_WIFI_SSID`, `WALT_VPN_WIFI_PSK`, in hexadecimal), then
+`udhcpc`. Both keep running after the switch to the OS, so they run in
+the mini rootfs in RAM shared with the ssh client of the tunnel
+(`/run/walt-vpn-rootfs`, see `walt-vpn-tools`), and `udhcpc` renews the
+lease (a renewal keeping the same address does not
+reconfigure `wlan0`). The OS must not reconfigure `wlan0` (on OpenWrt,
+the default wifi-iface of `/etc/config/wireless` is disabled). Over
+Wi-Fi, the SD card is never emptied: the image to boot must also have
+the feature `wifi-boot`, otherwise the node keeps the card and retries
+later.
+
+Images supporting it declare `wifi-boot` in `walt.vpn.features`
+(currently `rpi64-openwrt`; its initramfs includes `wpa_supplicant`, the
+brcmfmac modules and the firmware of the Wi-Fi chip, see
+`base/rpi64/openwrt/initramfs/make-initramfs.sh`).
+
 ## Kernel of `rpi64-debian` on the Raspberry Pi 5
 
 `rpi64-debian` boots the Raspberry Pi 5 with the same kernel as the

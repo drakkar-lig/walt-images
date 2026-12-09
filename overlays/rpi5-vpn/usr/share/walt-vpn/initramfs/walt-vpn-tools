@@ -48,6 +48,133 @@ get_vpn_mac() {
     echo -n "$(read_eeprom_variable WALT_VPN_MAC)"
 }
 
+# network link of the node: ethernet (default) or wifi (node setting
+# vpn.link, see vpn-boot.md)
+get_vpn_link() {
+    link="$(read_eeprom_variable WALT_VPN_LINK)"
+    echo "${link:-ethernet}"
+}
+
+mini_ldd() {
+    # note: we use option --list of the dynamic loader, instead of
+    # running the binary with LD_TRACE_LOADED_OBJECTS=1: glibc ignores
+    # this variable for setuid and setgid binaries (secure mode), so
+    # such a binary would actually run (e.g., ssh-agent is setgid _ssh
+    # on debian trixie, and it printed "...; export SSH_AUTH_SOCK;").
+    # (the dynamic loaders of glibc and musl both support option --list.)
+    loader="$(ls /lib/ld-linux-aarch64.so.1 /lib/ld-musl-aarch64.so.1 \
+                2>/dev/null | head -n 1)"
+    "$loader" --list "$1" | \
+              awk '{print $(NF-1)}' | \
+              grep -v 'vdso'
+}
+
+# Mini rootfs in RAM for the VPN programs which keep running after the
+# switch to the OS, when the files of the initramfs are removed: the ssh
+# client of the tunnel (see walt-vpn-client) and, over Wi-Fi,
+# wpa_supplicant and the DHCP client (see walt_vpn_wifi_start). They run
+# chrooted in it.
+WALT_VPN_ROOTFS="/run/walt-vpn-rootfs"
+
+# usage: walt_vpn_copy_binary <command>
+# copy the binary of a command and its libraries to the mini rootfs (with
+# the same paths), and make the command available in its /usr/bin
+walt_vpn_copy_binary() {
+    binary="$(realpath "$(which "$1")")"
+    for f in "$binary" $(mini_ldd "$binary")
+    do
+        mkdir -p "$WALT_VPN_ROOTFS$(dirname "$f")"
+        cp "$f" "$WALT_VPN_ROOTFS$f"
+    done
+    # (e.g. wpa_supplicant -> /usr/sbin/wpad on openwrt)
+    [ "$(basename "$binary")" = "$1" ] ||
+        ln -sf "$binary" "$WALT_VPN_ROOTFS/usr/bin/$1"
+}
+
+# create the mini rootfs with busybox, unless already done
+walt_vpn_rootfs_setup() {
+    grep -q " $WALT_VPN_ROOTFS " /proc/mounts && return 0
+    mkdir -p $WALT_VPN_ROOTFS
+    mount -t tmpfs none $WALT_VPN_ROOTFS
+    mkdir -p $WALT_VPN_ROOTFS/usr/bin $WALT_VPN_ROOTFS/dev \
+             $WALT_VPN_ROOTFS/etc $WALT_VPN_ROOTFS/tmp $WALT_VPN_ROOTFS/run
+    # (relative symlink: an absolute one would point to the initramfs
+    # until we chroot, and the binaries copied to ./bin would not be
+    # copied to this rootfs)
+    ln -s usr/bin $WALT_VPN_ROOTFS/bin
+    mount -t devtmpfs udev $WALT_VPN_ROOTFS/dev
+    walt_vpn_copy_binary busybox
+    # (some busybox builds, e.g. alpine's, need an absolute path for
+    # option --install)
+    "$(realpath "$(which busybox)")" --install -s $WALT_VPN_ROOTFS/usr/bin/
+}
+
+WALT_VPN_WIFI_DEV="wlan0"
+
+# usage: walt_vpn_wifi_start <udhcpc-script>
+# Connect to the Wi-Fi network of the EEPROM config, and obtain an IP
+# address with the DHCP client of busybox (udhcpc), which keeps running
+# to renew the lease. The script given must save the lease parameters in
+# /run/net-wlan0.conf (the file is copied to the /run of the initramfs).
+walt_vpn_wifi_start() {
+    rootfs="$WALT_VPN_ROOTFS"
+    dev="$WALT_VPN_WIFI_DEV"
+    # brcmfmac first requests optional firmware files (board-specific
+    # variants). If missing, the kernel waits 60s for a user space helper
+    # (sysfs fallback), but the initramfs has none: disable this fallback
+    # while the driver loads.
+    fw_fallback=/proc/sys/kernel/firmware_config/ignore_sysfs_fallback
+    [ ! -e $fw_fallback ] || echo 1 > $fw_fallback
+    modprobe brcmfmac
+    for i in $(seq 30)
+    do
+        [ -e /sys/class/net/$dev ] && break
+        sleep 1
+    done
+    [ ! -e $fw_fallback ] || echo 0 > $fw_fallback
+    [ -e /sys/class/net/$dev ] || {
+        echo "WalT VPN: Wi-Fi interface $dev not found." >&2
+        return 1
+    }
+    walt_vpn_rootfs_setup
+    walt_vpn_copy_binary ip
+    walt_vpn_copy_binary wpa_supplicant
+    cp "$1" $rootfs/etc/udhcpc.script
+    # SSID and WPA key in hexadecimal (the passphrase is not stored on
+    # the node); scan_ssid=1 allows hidden networks
+    cat > $rootfs/etc/wpa_supplicant.conf << EOF
+network={
+    ssid=$(read_eeprom_variable WALT_VPN_WIFI_SSID)
+    psk=$(read_eeprom_variable WALT_VPN_WIFI_PSK)
+    scan_ssid=1
+}
+EOF
+    chmod 600 $rootfs/etc/wpa_supplicant.conf
+    ip link set up dev $dev
+    chroot $rootfs wpa_supplicant -B -D nl80211 -i $dev \
+        -c /etc/wpa_supplicant.conf || return 1
+    for i in $(seq 30)
+    do
+        [ "$(cat /sys/class/net/$dev/operstate)" = "up" ] && break
+        sleep 1
+    done
+    [ "$(cat /sys/class/net/$dev/operstate)" = "up" ] || {
+        echo "WalT VPN: could not connect to the Wi-Fi network." >&2
+        return 1
+    }
+    # udhcpc goes to the background once it obtains a lease
+    for i in $(seq 10)
+    do
+        chroot $rootfs udhcpc -i $dev -s /etc/udhcpc.script -n \
+            -t 10 -T 2 -O hostname -O domain >/dev/null 2>&1 && break
+    done
+    [ -e $rootfs/run/net-$dev.conf ] || {
+        echo "WalT VPN: DHCP failed on $dev." >&2
+        return 1
+    }
+    cp $rootfs/run/net-$dev.conf /run/
+}
+
 # SD card cache of boot.img and boot.sig (see the WalT documentation,
 # vpn-boot.md): with SIGNED_BOOT=1 in the EEPROM config, the firmware
 # boots boot.img and boot.sig from the SD card if their signature is
@@ -78,8 +205,9 @@ walt_vpn_http_get() {
 # the given sha256, has the VPN feature sd-cache, i.e., its initramfs
 # manages the cache (see vpn-boot.md, section 6). If the card held the
 # boot files of another image, the node would keep booting them, even
-# after a change of image (until the card is emptied).
-# return code: 0 if it has the feature, 1 if not, 2 if the check failed
+# after a change of image (until the card is emptied). Over Wi-Fi, the
+# image must also have the feature wifi-boot.
+# return code: 0 if it has the features, 1 if not, 2 if the check failed
 # (download error, or the server switched to another image meanwhile)
 walt_vpn_sd_cache_supported() {
     features="$(walt_vpn_http_get "$1/walt-vpn-features" - 2>/dev/null)" ||
@@ -89,6 +217,8 @@ walt_vpn_sd_cache_supported() {
     [ "$(walt_vpn_http_get "$1/boot.sig" - 2>/dev/null | head -n 1)" = "$2" ] ||
         return 2
     echo "$features" | grep -qx "sd-cache" || return 1
+    [ "$(get_vpn_link)" != "wifi" ] ||
+        echo "$features" | grep -qx "wifi-boot" || return 1
 }
 
 # usage: walt_vpn_sd_cache_write <url> <sha256>
@@ -157,11 +287,20 @@ walt_vpn_sd_cache_update() {
             walt_vpn_sd_cache_write "$url" "$sha256" ||
                 walt_vpn_sd_cache_retry_later
             ;;
-        1)  # remove the files of the card: the firmware then HTTP-boots
-            # this image
-            echo "WalT VPN: boot files of the SD card are outdated," \
-                 "removing them and rebooting." >&2
-            rm -f boot.img boot.sig
+        1)  if [ "$(get_vpn_link)" = "wifi" ]
+            then
+                # the firmware cannot HTTP-boot over Wi-Fi (and the
+                # server should prevent this case, see vpn-boot.md)
+                echo "WalT VPN: the new image does not support the VPN" \
+                     "boot over Wi-Fi." >&2
+                walt_vpn_sd_cache_retry_later
+            else
+                # remove the files of the card: the firmware then
+                # HTTP-boots this image
+                echo "WalT VPN: boot files of the SD card are outdated," \
+                     "removing them and rebooting." >&2
+                rm -f boot.img boot.sig
+            fi
             ;;
         *)  echo "WalT VPN: could not check the features of the image." >&2
             walt_vpn_sd_cache_retry_later

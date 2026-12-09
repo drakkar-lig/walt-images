@@ -3,7 +3,6 @@ set -e
 SSH_CONNECT_TIMEOUT=10
 SSH_SERVER_ALIVE_INTERVAL=100
 SSH_MIN_ALIVE_TIME=60
-WALT_VPN_ROOTFS="/run/walt-vpn-rootfs"
 ROOT_USER_PASSWD_ENTRY="root:x:0:0:root:/root:/bin/sh"
 
 # this script and walt-vpn-tools may be installed in any directory of
@@ -75,20 +74,6 @@ add_ssh_creds() {
     cd /root
 }
 
-mini_ldd() {
-    # note: we use option --list of the dynamic loader, instead of
-    # running the binary with LD_TRACE_LOADED_OBJECTS=1: glibc ignores
-    # this variable for setuid and setgid binaries (secure mode), so
-    # such a binary would actually run (e.g., ssh-agent is setgid _ssh
-    # on debian trixie, and it printed "...; export SSH_AUTH_SOCK;").
-    # (the dynamic loaders of glibc and musl both support option --list.)
-    loader="$(ls /lib/ld-linux-aarch64.so.1 /lib/ld-musl-aarch64.so.1 \
-                2>/dev/null | head -n 1)"
-    "$loader" --list "$1" | \
-              awk '{print $(NF-1)}' | \
-              grep -v 'vdso'
-}
-
 make_ssh_config() {
     entrypoint="$(read_eeprom_variable WALT_VPN_ENTRYPOINT)"
     cat << EOF
@@ -120,32 +105,18 @@ setup_dot_ssh() {
     make_ssh_config > config
 }
 
+# mini rootfs in RAM (see walt-vpn-tools; over Wi-Fi, it already exists)
 setup_rootfs() {
-    mkdir $WALT_VPN_ROOTFS
-    mount -t tmpfs none $WALT_VPN_ROOTFS
+    walt_vpn_rootfs_setup
+    for binary in ssh ssh-add ssh-agent
+    do
+        walt_vpn_copy_binary $binary
+    done
     cd $WALT_VPN_ROOTFS
-    mkdir -p usr/bin dev etc root/.ssh tmp run
-    # (relative symlink: an absolute one would point to the initramfs
-    # until we chroot, and the binaries copied below to ./bin would
-    # not be copied to this rootfs)
-    ln -s usr/bin bin
-    mount -t devtmpfs udev dev
+    mkdir -p root/.ssh
     cp /etc/resolv.conf etc/
     setup_dot_ssh "root/.ssh"
     cd $WALT_VPN_ROOTFS
-    for binary in busybox ssh ssh-add ssh-agent
-    do
-        binary=$(realpath $(which $binary))
-        for bindep in $binary $(mini_ldd $binary)
-        do
-            pdir=$(dirname $bindep)
-            mkdir -p "./${pdir}"
-            cp $bindep "./$bindep"
-        done
-    done
-    # (some busybox builds, e.g. alpine's, need an absolute path for
-    # option --install)
-    "$(realpath "$(which busybox)")" --install -s usr/bin/
     echo "$ROOT_USER_PASSWD_ENTRY" > etc/passwd
     mkdir -p ".$SCRIPTS_DIR"
     cp -a "$SCRIPTS_DIR/." ".$SCRIPTS_DIR/"
