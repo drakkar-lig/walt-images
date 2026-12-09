@@ -878,3 +878,25 @@ must also compare `SIGNED_BOOT` and `BOOT_ORDER`).
    so erasing the card would leave the node unable to boot. In that
    case, if the target image cannot boot over wifi, the node keeps its
    card and waits (as described in the issue).
+4. **VPN boot over Wi-Fi** (issue #172), design decided on 2026-12-09,
+   on `etienne-dev` (after v11):
+   - Node setting `vpn.link`: `ethernet` (default) or `wifi` (later
+     `5g`), plus `wifi.ssid` and `wifi.psk` (WPA-PSK only: WPA-Enterprise
+     certificates would not fit in the EEPROM config, max 4076 bytes).
+     The node reads them at a `node-conf` endpoint (requester IP only).
+   - Enrollment script: writes the link and the Wi-Fi credentials in the
+     EEPROM (reflashes when they change); `vpn.link=wifi` requires them.
+   - Initramfs: uses the configured link only (no fallback to ethernet
+     with `wifi`); `wpa_supplicant` and the DHCP client keep running
+     after the switch to the rootfs (in `/run`, like `ssh`); the OS must
+     not take over `wlan0`.
+   - The node's link gives the VPN features it requires: `wifi` requires
+     `wifi-boot`. `walt node boot` refuses an image without it (clear
+     error). Over Wi-Fi, a target image without `sd-cache` and
+     `wifi-boot` never empties the card: the node keeps it and retries.
+   - Images: `rpi64-openwrt` first (driver, CYW43455 firmware and
+     `wpa_supplicant` already there), then `rpi64-debian`, alpine,
+     chirpstack.
+   - Tests on rpi5b-vpn: simulate "no ethernet" by disabling the data
+     link of switch port 8 while keeping PoE (to be checked), with a
+     Wi-Fi network provided by the user.
