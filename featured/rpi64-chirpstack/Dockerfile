@@ -183,3 +183,8 @@ LABEL walt.server.minversion=5
 COPY --from=chirpstack-builder /root/rootfs /
 # set an entrypoint (handy when debugging)
 ENTRYPOINT /bin/sh
+
+# optional VPN features of the boot procedure, for Raspberry Pi 5 VPN nodes
+# (sd-cache: the initramfs manages the SD card cache of the boot files;
+# see base/common/rpi5-vpn/README.md)
+LABEL walt.vpn.features=sd-cache

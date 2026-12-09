@@ -68,3 +68,8 @@ ENTRYPOINT /bin/sh
 
 # debian is the defaut image for various rpi models
 LABEL walt.image.preferred-name=rpi64-default:latest
+
+# optional VPN features of the boot procedure, for Raspberry Pi 5 VPN nodes
+# (sd-cache: the initramfs manages the SD card cache of the boot files;
+# see base/common/rpi5-vpn/README.md)
+LABEL walt.vpn.features=sd-cache
