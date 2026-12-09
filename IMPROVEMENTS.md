@@ -5,7 +5,9 @@ Ordered roughly by priority.
 
 ## 1. Integrate walt-node-boot into the build
 
-**Done** (commit `d26cba3`, walt-node-boot fixes pushed to its master up to `f62855a`).
+**Done** (commit "Integrate walt-node-boot as a git submodule for rpi boot
+files", walt-node-boot fixes pushed to its master up to "rpi: pin the
+rpi-eeprom repository commit").
 
 **Problem.** Three Dockerfiles take boot files from the intermediate
 image `waltplatform/rpi-boot-builder` that walt-node-boot produces:
@@ -72,31 +74,36 @@ rpi-v8 kernel is 25.6 MiB.
 
 ## 3. Other rpi32 images on Pi 4
 
-- `rpi32-alpine`: **done** with the Alpine upgrade (commits `f6449ef`,
-  `f82c7d5`). The armv7 Alpine kernel also lacks the BCMGENET ethernet
-  driver, so `rpi32-alpine` (now armv7, models 2B, 3B and 3B+) keeps
-  excluding the Pi 4, and the new `rpi64-alpine` image (aarch64, models
-  3B+, 4B and 5B, booted directly by the firmware) supports it. The Pi 1
-  models were dropped: recent Alpine versions provide a single `linux-rpi`
-  kernel per architecture, and the armhf one only supports the Pi 1.
-- `rpi32-sd-update`: **done** (commit `9a8a292`). The policy is to use a SD
-  card on older models (<= 3B) and no SD card on newer ones (>= 3B+), so
-  this image now only lists models up to 3B (its label was inherited from
-  rpi32-debian). Thus the 32-bit U-Boot that walt-node-boot's `config.txt`
-  selects for the Pi 4 on SD cards does not matter.
+- `rpi32-alpine`: **done** with the Alpine upgrade (commits "alpine: upgrade
+  to 3.24.4, rpi32-alpine is now an armv7 image" and "Add a rpi64-alpine
+  image, for models 3B+, 4B and 5B"). The armv7 Alpine kernel also lacks the
+  BCMGENET ethernet driver, so `rpi32-alpine` (now armv7, models 2B, 3B and
+  3B+) keeps excluding the Pi 4, and the new `rpi64-alpine` image (aarch64,
+  models 3B+, 4B and 5B, booted directly by the firmware) supports it. The
+  Pi 1 models were dropped: recent Alpine versions provide a single
+  `linux-rpi` kernel per architecture, and the armhf one only supports the
+  Pi 1.
+- `rpi32-sd-update`: **done** (commit "rpi32-sd-update: only list models
+  booting from a SD card"). The policy is to use a SD card on older models
+  (<= 3B) and no SD card on newer ones (>= 3B+), so this image now only
+  lists models up to 3B (its label was inherited from rpi32-debian). Thus
+  the 32-bit U-Boot that walt-node-boot's `config.txt` selects for the Pi 4
+  on SD cards does not matter.
 
 ## 4. Harmonize the OpenWrt-based images
 
-**Done** (commit `d766fb5`): like `pc-x86-64-openwrt` (commit `3642fd0`),
-the chirpstack image now keeps the firewall enabled and
-`/etc/init.d/walt-net` adds the walt-net device to firewall zone `walt`.
+**Done** (commit "rpi32-chirpstack: share the walt firewall zone with the
+openwrt image"): like `pc-x86-64-openwrt` (commit "pc-x86-64 openwrt: keep
+netifd away from the walt-net interface"), the chirpstack image now keeps
+the firewall enabled and `/etc/init.d/walt-net` adds the walt-net device to
+firewall zone `walt`.
 
 Closed (2026-11-24): the initramfs NFS mount retry of `pc-x86-64-openwrt`
-(commit `4e834ac`) does not apply to chirpstack for now, since on rpi
-boards the kernel mounts the NFS root itself, without an initramfs. The
-user plans to rework the chirpstack image later (rpi5b support, which will
-need an initramfs to boot as a VPN node); the retry can be reconsidered
-then.
+(commit "pc-x86-64 openwrt: retry the NFS root mount in the initramfs") does
+not apply to chirpstack for now, since on rpi boards the kernel mounts the
+NFS root itself, without an initramfs. The user plans to rework the
+chirpstack image later (rpi5b support, which will need an initramfs to boot
+as a VPN node); the retry can be reconsidered then.
 
 ## 5. Image metadata
 
@@ -109,19 +116,24 @@ then.
   multi-stage user Dockerfiles would be affected. So images keep the amd64
   platform set by `docker build`, and the node model list remains the
   reference. This is documented in `README.md` ("Image architecture",
-  commit `d78490c`).
-- Multi-arch documentation: **done** (commit `7416415`). The Docker Hub long
-  description of rpi32-debian explains its multi-arch setup (armhf userland
-  plus an arm64 kernel on Pi 4, `raspbian.sources` restricted to armhf), and
-  the alpine rpi images list their supported models.
+  commit "README.md: explain why ARM images declare platform linux/amd64").
+- Multi-arch documentation: **done** (commit "publish.py: add architecture
+  notes to some image descriptions"). The Docker Hub long description of
+  rpi32-debian explains its multi-arch setup (armhf userland plus an arm64
+  kernel on Pi 4, `raspbian.sources` restricted to armhf), and the alpine
+  rpi images list their supported models.
 
 ## 6. Build tooling
 
-**Done** (commits `d368a22`, `1988ae3`): `build.py` builds a missing local
-parent image first (and otherwise indicates the date of the local image it
-uses), and the k3s and RTKBase versions are pinned in `env.py`.
+**Done** (commits "build.py: build missing local parent images first" and
+"Pin the k3s and RTKBase versions installed by featured images"): `build.py`
+builds a missing local parent image first (and otherwise indicates the date
+of the local image it uses), and the k3s and RTKBase versions are pinned in
+`env.py`.
 
-**Done** (commits `efe760f`, `4671dbc`), 2026-11-24:
+**Done** (commits "build.py: pull the external base images before each
+build" and "alpine: take kexec-tools from the Alpine release, not
+edge/testing"), 2026-11-24:
 - pull policy: with BuildKit, docker build uses a FROM image of the local
   image store (matching platform) without checking the registry, and
   resolves it on the registry only if it is missing. So local
@@ -150,9 +162,9 @@ uses), and the k3s and RTKBase versions are pinned in `env.py`.
 
 ## 7. Smoke tests
 
-**Done** (commit `7d0ab45`): `tests/smoke.sh`. Image-specific checks
-exist for the k3s images only; more can be added in
-`tests/checks/<image>.sh`.
+**Done** (commit "Add a smoke test script for testing images on WalT
+nodes"): `tests/smoke.sh`. Image-specific checks exist for the k3s images
+only; more can be added in `tests/checks/<image>.sh`.
 
 Add a small script, for example `tests/smoke.sh <image> <node>`, that runs:
 
@@ -168,9 +180,10 @@ release.
 
 ## 8. Documentation
 
-**Done** (commit `2bdccdc`). Checked on 2026-11-24: the k3s descriptions
-(`env.py`) match the configuration of the live k3s-server node and the
-walt docs, and `base/pc-x86-64/openwrt/README.md` matches the Dockerfile.
+**Done** (commit "Document k3s node requirements and the openwrt image
+build"). Checked on 2026-11-24: the k3s descriptions (`env.py`) match the
+configuration of the live k3s-server node and the walt docs, and
+`base/pc-x86-64/openwrt/README.md` matches the Dockerfile.
 
 - k3s featured images: document the node configuration they need:
   - `netsetup=NAT`
@@ -183,10 +196,11 @@ walt docs, and `base/pc-x86-64/openwrt/README.md` matches the Dockerfile.
 
 **Handed over** (2026-11-24): these nbfs issues are handled by another agent.
 
-The rename bug found on 2026-11-13 is fixed in nbfs commit `5e333c6` on
-`etienne-dev`, which is deployed on the dev server. The cause was the SQL
-UPDATE of `db_rename_entry()` placed inside an `assert()`, which is removed
-with `-DNDEBUG`. Remaining issues found while debugging it:
+The rename bug found on 2026-11-13 is fixed in nbfs commit "server: fix
+rename of entries when compiled with -DNDEBUG" on `etienne-dev`, which is
+deployed on the dev server. The cause was the SQL UPDATE of
+`db_rename_entry()` placed inside an `assert()`, which is removed with
+`-DNDEBUG`. Remaining issues found while debugging it:
 
 - **State left by the buggy server.** Mounts used in rw mode before the fix
   keep stale lookup rows in `/var/lib/nbfsd/nbfsd-v3.db`. On `apu8-426`,
@@ -214,20 +228,21 @@ with `-DNDEBUG`. Remaining issues found while debugging it:
 
 ## 10. walt server: one stuck node connection blocks the hub
 
-**Done** (walt-python-packages commit `cee2137d`, tag `future-v11`), tested
-live on 2026-11-23. The blocking read was in `TCPServer` (common), so
-server-main's TCP server (port 12347) had the same issue. A new connection
-is now handled by a `ListenerWrapper` registered in the event loop: it
-reads the request id only when data arrives (the end of the line must
-arrive within 2 seconds), closes the connection if nothing arrives within
-30 seconds, then creates the request listener and passes it the next
-events. server-hub reads the target API line with the same 2 seconds
-timeout. Remaining limit: a client sending half a line and then freezing
-still blocks the process for up to 2 seconds; and later messages (e.g.,
-pickled API calls) are still read with blocking reads.
+**Done** (walt-python-packages commit "server: a stuck client connection no
+longer blocks the server", tag `future-v11`), tested live on 2026-11-23. The
+blocking read was in `TCPServer` (common), so server-main's TCP server (port
+12347) had the same issue. A new connection is now handled by a
+`ListenerWrapper` registered in the event loop: it reads the request id only
+when data arrives (the end of the line must arrive within 2 seconds), closes
+the connection if nothing arrives within 30 seconds, then creates the
+request listener and passes it the next events. server-hub reads the target
+API line with the same 2 seconds timeout. Remaining limit: a client sending
+half a line and then freezing still blocks the process for up to 2 seconds;
+and later messages (e.g., pickled API calls) are still read with blocking
+reads.
 
-Related cleanup, merged into commit `210b0a5b` ("evloop: make the event
-loop the sole owner and closer of watched files"): since this commit, the
+Related cleanup, merged into commit "evloop: make the event
+loop the sole owner and closer of watched files": since this commit, the
 event loop gets the fd from the watched file, not from
 `listener.fileno()`, so the unused `fileno()` methods of 21 listener
 classes were removed (kept on `ProcessConnector`, `SensorLogsMonitor` and
@@ -245,23 +260,23 @@ new connection.
 
 ## 11. walt server: check the switch port before turning PoE off
 
-**Done** (walt-python-packages commit `1ccd453e`, tag `future-v11`), tested
-end to end on 2026-11-23: with a node moved to a switch port where walt
-still recorded another node, `walt node reboot --hard <old node>` failed
-with "detected another device on this switch port" (shortened after the
-test), the obsolete topology entry was forgotten, and the
-moved node kept running (walt-lldp-monitor was disabled in its image, since
-it may already report such changes). When turning PoE off, `walt-set-poe`
-receives the node MAC and reads the MACs detected on the port (LLDP
-neighbor table and forwarding table, as `walt device rescan` does). If
-other MACs but not the node one are detected, it exits with code 2 without
-touching PoE, and the server forgets the topology entry. If nothing is
-detected, or the tables cannot be read, the behavior is unchanged. The PoE
-operation itself still uses the port mapping heuristics of `snmp/poe.py`
-(they assume LLDP port number == ifIndex). The user filed the issue for a more
-reliable mapping (`dot1dBasePortIfIndex`, etc.):
-https://github.com/drakkar-lig/walt-python-packages/issues/170.
-`walt node reboot` now exits with 1 when the reboot fails (item 14).
+**Done** (walt-python-packages commit "server: check the switch port before
+turning PoE off", tag `future-v11`), tested end to end on 2026-11-23: with a
+node moved to a switch port where walt still recorded another node, `walt
+node reboot --hard <old node>` failed with "detected another device on this
+switch port" (shortened after the test), the obsolete topology entry was
+forgotten, and the moved node kept running (walt-lldp-monitor was disabled
+in its image, since it may already report such changes). When turning PoE
+off, `walt-set-poe` receives the node MAC and reads the MACs detected on the
+port (LLDP neighbor table and forwarding table, as `walt device rescan`
+does). If other MACs but not the node one are detected, it exits with code 2
+without touching PoE, and the server forgets the topology entry. If nothing
+is detected, or the tables cannot be read, the behavior is unchanged. The
+PoE operation itself still uses the port mapping heuristics of `snmp/poe.py`
+(they assume LLDP port number == ifIndex). The user filed the issue for a
+more reliable mapping (`dot1dBasePortIfIndex`, etc.):
+https://github.com/drakkar-lig/walt-python-packages/issues/170. `walt node
+reboot` now exits with 1 when the reboot fails (item 14).
 
 This item is for walt-python-packages, not walt-images.
 
@@ -313,16 +328,17 @@ forwarding table (FDB) for that port through SNMP:
 ## 12. walt server: crash when a vnode reboots before it is registered
 
 **Done** (walt-python-packages, tag `future-v11`), tested live on 2026-11-23:
-- commit `67b28f2e`: the daemon exits with a failure status when a
-  subprocess fails (it still exits with 0 on SIGTERM), and the unit has
-  `RestartSec=5`.
-- commit `7988a8dc`: server-hub holds the requests of walt clients (CSAPI)
-  until server-main calls `release_csapi()` at the end of its startup
-  workflow, which includes the startup of virtual nodes ("Ready." is
-  printed at this time). The other APIs are forwarded immediately, since
-  the startup uses them (`walt-exports-update` calls
-  `SSAPI.get_exports_info()`). So a client request can no longer reach a
-  vnode that is not registered yet; the `vnode_*` methods were left as is.
+- commit "server: exit with a failure status when a subprocess fails": the
+  daemon exits with a failure status when a subprocess fails (it still exits
+  with 0 on SIGTERM), and the unit has `RestartSec=5`.
+- commit "server: serve walt clients only when startup is complete":
+  server-hub holds the requests of walt clients (CSAPI) until server-main
+  calls `release_csapi()` at the end of its startup workflow, which includes
+  the startup of virtual nodes ("Ready." is printed at this time). The other
+  APIs are forwarded immediately, since the startup uses them
+  (`walt-exports-update` calls `SSAPI.get_exports_info()`). So a client
+  request can no longer reach a vnode that is not registered yet; the
+  `vnode_*` methods were left as is.
 
 On 2026-11-13 at 12:30, `walt-server` crashed with
 `KeyError: '52:54:00:ed:6a:16'` in `nodes/manager.py`,
@@ -342,24 +358,26 @@ let it retry for longer.)
 
 ## 13. Housekeeping
 
-- **Done** (commit `13218f5`). Remove the Raspberry Pi 400 from the supported boards. It was added
-  around 2020, at the request of a potential user, as an alternative while
-  Pi 4 boards were hard to find. It was never tested on real hardware and
-  was probably never used. This means removing `rpi-400` from the image
+- **Done**. Remove the Raspberry Pi 400 from the supported boards. It was
+  added around 2020, at the request of a potential user, as an alternative
+  while Pi 4 boards were hard to find. It was never tested on real hardware
+  and was probably never used. This means removing `rpi-400` from the image
   labels, the `overlays/*/boot/rpi-400` directories, the `rpi-400` dtb
-  entries in the FIT images, and `LABELS_PER_BOARD_MODEL` in `env.py`.
-  The walt documentation in walt-python-packages also mentioned the Pi 400
-  and the Coral board: **done** (commit `a854abfe`, tag `future-v11`).
-- **Done** (commit `a2ddd44`). Remove the obsolete Mendel (coral-dev-board) image.
+  entries in the FIT images, and `LABELS_PER_BOARD_MODEL` in `env.py`. The
+  walt documentation in walt-python-packages also mentioned the Pi 400 and
+  the Coral board: **done** (commit "doc: remove the Raspberry Pi 400 and
+  the Coral dev board", tag `future-v11`).
+- **Done**. Remove the obsolete Mendel (coral-dev-board) image.
 - `rpi32-rtk-base`: report upstream that rtkbase's
   `install_polkit_rules.sh` misdetects polkit through `dpkg-query -W`.
   The image works around this by installing `polkitd` explicitly.
   Filed by the user: https://github.com/Stefal/rtkbase/issues/566.
-- **Done** (commits `f6449ef`, `f82c7d5`). Upgrade Alpine (deferred during the trixie
-  migration): 3.18.4 -> 3.24.4. mkinitfs now builds a usr-merged
-  initramfs and silently produced an incomplete one (no root mount)
-  because of our `/sbin/mount.nbfs` symlink; fixed, and mkinitfs failures
-  now abort the build.
+- **Done** (commits "alpine: upgrade to 3.24.4, rpi32-alpine is now an armv7
+  image" and "Add a rpi64-alpine image, for models 3B+, 4B and 5B"). Upgrade
+  Alpine (deferred during the trixie migration): 3.18.4 -> 3.24.4. mkinitfs
+  now builds a usr-merged initramfs and silently produced an incomplete one
+  (no root mount) because of our `/sbin/mount.nbfs` symlink; fixed, and
+  mkinitfs failures now abort the build.
 - The rpi-2-b node did not reboot automatically after a kernel panic
   ("Mounting root: failed", then "SMP: failed to stop secondary CPUs"). A
   `panic=<seconds>` kernel parameter might help, to be checked.
@@ -390,10 +408,10 @@ let it retry for longer.)
 
 ## 14. walt client: exit codes and failures
 
-**Done** for the exit codes (walt-python-packages commit `a94d381c`, tag
-`future-v11`, implemented as planned below): failing commands now
-exit with code 1. The workarounds in `tests/smoke.sh` remain useful with
-older walt clients.
+**Done** for the exit codes (walt-python-packages commit "client: fix exit
+code 0 returned on failures (plumbum 2)", tag `future-v11`, implemented as
+planned below): failing commands now exit with code 1. The workarounds in
+`tests/smoke.sh` remain useful with older walt clients.
 
 walt commands may return exit code 0 when something failed, which breaks
 scripts (e.g., `tests/smoke.sh`, which now works around both cases below).
@@ -442,54 +460,63 @@ All commands should return a non-zero exit code on failure.
 - ~~`walt node wait --timeout <t>` did not return in some cases (node not
   booting).~~ **Not a bug** (analysed on 2026-11-23 from the server journal
   of 2026-11-13): `walt node wait --timeout 600` did time out after exactly
-  600 s, but returned 0 because of the plumbum 2 issue above. `tests/smoke.sh`
-  then ran its checks with `walt node run`, which waits for the node bootup
-  without any timeout, and that command hung. Fixed by the exit code fix;
-  `tests/smoke.sh` now also checks the output of `walt node wait` for
-  "Timeout was reached" (walt-images commit `e03e6d2`, for older clients).
+  600 s, but returned 0 because of the plumbum 2 issue above.
+  `tests/smoke.sh` then ran its checks with `walt node run`, which waits for
+  the node bootup without any timeout, and that command hung. Fixed by the
+  exit code fix; `tests/smoke.sh` now also checks the output of `walt node
+  wait` for "Timeout was reached" (walt-images commit "tests/smoke.sh:
+  detect a walt node wait timeout from its output", for older clients).
 
-- **Done** (commit `913c02f4`, tag `future-v11`), tested live on
-  2026-11-24: `walt node run` and `walt node shell` exit with the status of
-  the remote command (highest one with several nodes). The client sends a
-  random marker in the request parameters; the server then runs the command
-  through `sh -c '"$@"; printf "\000%s%d\n" "$WALT_EXIT_STATUS_MARKER" $?'`,
-  and the client removes this last line from the output. It holds back
-  only a final NUL byte possibly followed by the beginning of the marker,
-  released after 50 ms without more data (first version held back any
-  `_`, which delayed the echo of typed underscores in `walt node shell`). No compatibility code: clients
-  auto-upgrade to the server version. A missing status line (connection
-  ended abnormally) gives 255, like ssh. Tested with and without a terminal, several nodes, binary
-  output, stdin, `walt node shell` (`exit 7`), old-style requests, new
-  client with the old server. `walt node reboot` (and `boot`, `acquire`,
-  `release`) exit with 1 when the reboot fails. Same exit status handling
-  for `walt advanced sql`, `walt device shell`, `walt device ping` and
-  `walt node ping` (server now runs `ping -c 10 -W 1`, so ctrl-C after
-  some replies gives 0); not for `walt image shell` (the user may want to
-  save the image even if the last command failed). Note: a remote shell killed
-  by a signal gives 255 (ssh's convention).
+- **Done** (commit "client: return the exit status of remote commands and
+  shells, and reboots", tag `future-v11`), tested live on 2026-11-24: `walt
+  node run` and `walt node shell` exit with the status of the remote command
+  (highest one with several nodes). The client sends a random marker in the
+  request parameters; the server then runs the command through `sh -c '"$@";
+  printf "\000%s%d\n" "$WALT_EXIT_STATUS_MARKER" $?'`, and the client
+  removes this last line from the output. It holds back only a final NUL
+  byte possibly followed by the beginning of the marker, released after 50
+  ms without more data (first version held back any `_`, which delayed the
+  echo of typed underscores in `walt node shell`). No compatibility code:
+  clients auto-upgrade to the server version. A missing status line
+  (connection ended abnormally) gives 255, like ssh. Tested with and without
+  a terminal, several nodes, binary output, stdin, `walt node shell` (`exit
+  7`), old-style requests, new client with the old server. `walt node
+  reboot` (and `boot`, `acquire`, `release`) exit with 1 when the reboot
+  fails. Same exit status handling for `walt advanced sql`, `walt device
+  shell`, `walt device ping` and `walt node ping` (server now runs `ping -c
+  10 -W 1`, so ctrl-C after some replies gives 0); not for `walt image
+  shell` (the user may want to save the image even if the last command
+  failed). Note: a remote shell killed by a signal gives 255 (ssh's
+  convention).
 - **Done** on 2026-11-25 (branch `v11-fixes`, tag `future-v11` moved to
-  `2f222621`, `etienne-dev` rebased on it; not pushed yet):
-  - `e6568004`: python API, `node_set.acquire()` and `node_set.release()`
-    were broken; doc method lists updated.
-  - `c4e65cbe`: `dev/test.sh` no longer uses or removes `$TMPDIR`.
-  - `9d33c1ba`: `walt node config` / `walt device config` exit 1 on failure.
-  - `4e9200e9`: python API raises
-    `walt.client.exceptions.OperationFailedException` when an operation
-    fails (boot, reboot, wait, config get/set, create_vnode, get_nodes,
-    remove, rename, image build/clone, get_logs), instead of printing an
-    error and returning normally; new "Error handling" section in
-    `scripting.md`; tests in `test/py-api-*.py`.
-  - `e930c4a6`: server subprocesses no longer inherit NOTIFY_SOCKET (see
-    section 17).
-  - `8e73d9dc`: yes/no questions answer "no" when stdin is closed.
-  - `2f222621`: more commands exit 1 on failure: `walt node create /
-    remove / rename / cp ... booted-image`, `walt device rename / forget /
-    rescan / port-config`, `walt log add-checkpoint / remove-checkpoint`,
-    `walt advanced fix-image-owner`; tests added in `test/walt-*.sh`.
-  Tests: py-api-nodes/images/logs (46/46), walt-node.sh (20/20) and
-  walt-log.sh pass; the new cases of walt-device.sh and walt-advanced.sh
-  were checked by hand (these suites rename a device, rescan the network
-  and update default images).
+  "client, server: exit with 1 when more commands fail", `etienne-dev`
+  rebased on it; not pushed yet):
+  - "api: fix acquire() and release() on sets of nodes, update the doc":
+    python API, `node_set.acquire()` and `node_set.release()` were broken;
+    doc method lists updated.
+  - "dev/test.sh: do not use or remove $TMPDIR": `dev/test.sh` no longer
+    uses or removes `$TMPDIR`.
+  - "node/device config: exit with 1 when the configuration fails": `walt
+    node config` / `walt device config` exit 1 on failure.
+  - "api: raise OperationFailedException when an operation fails": python
+    API raises `walt.client.exceptions.OperationFailedException` when an
+    operation fails (boot, reboot, wait, config get/set, create_vnode,
+    get_nodes, remove, rename, image build/clone, get_logs), instead of
+    printing an error and returning normally; new "Error handling" section
+    in `scripting.md`; tests in `test/py-api-*.py`.
+  - "server: subprocesses must not inherit NOTIFY_SOCKET": server
+    subprocesses no longer inherit NOTIFY_SOCKET (see section 17).
+  - 'client: answer "no" to yes/no questions when stdin is closed': yes/no
+    questions answer "no" when stdin is closed.
+  - "client, server: exit with 1 when more commands fail": more commands
+    exit 1 on failure: `walt node create / remove / rename / cp ...
+    booted-image`, `walt device rename / forget / rescan / port-config`,
+    `walt log add-checkpoint / remove-checkpoint`, `walt advanced
+    fix-image-owner`; tests added in `test/walt-*.sh`. Tests:
+    py-api-nodes/images/logs (46/46), walt-node.sh (20/20) and walt-log.sh
+    pass; the new cases of walt-device.sh and walt-advanced.sh were checked
+    by hand (these suites rename a device, rescan the network and update
+    default images).
 
 ## 15. walt server: clone failure analysis
 
@@ -513,20 +540,21 @@ The only problem left is the exit code (see item 14).
 
 ## 16. walt image shell: failed systemd units on emulated images
 
-**Done** (commits `f6fca5e`, `d729070`), tested on 2026-11-23. In
-`walt image shell`, debian images start systemd in the container. On
-emulated images (rpi32-debian on the amd64 server), the units declaring
-credentials (`LoadCredential=`, `ImportCredential=`...) failed with
-`243/CREDENTIALS`: systemd forks `(sd-mkdcreds)` in a new mount namespace,
-and qemu-user rejects this `clone()` with EINVAL. The state was "degraded",
-with systemd-journald, systemd-tmpfiles-setup, systemd-sysusers, etc.
-failed. Native images (pc-trixie) were fine. `walt-image-shell-start` now
-resets the credentials of these units with drop-ins in
-`/run/systemd/system` (not saved in the image). postgresql worked even
-before the fix. New test: `tests/image-shell-debian.sh <image>`
-(postgresql in a derived image, built with `walt image build`; no node
-needed): 1 failure on the current rpi32-debian build, 2 passes with the
-fix.
+**Done** (commits 'debian: fix systemd failures in "walt image shell" on
+emulated images' and 'tests/image-shell-debian.sh: test "walt image shell"
+with postgresql'), tested on 2026-11-23. In `walt image shell`, debian
+images start systemd in the container. On emulated images (rpi32-debian on
+the amd64 server), the units declaring credentials (`LoadCredential=`,
+`ImportCredential=`...) failed with `243/CREDENTIALS`: systemd forks
+`(sd-mkdcreds)` in a new mount namespace, and qemu-user rejects this
+`clone()` with EINVAL. The state was "degraded", with systemd-journald,
+systemd-tmpfiles-setup, systemd-sysusers, etc. failed. Native images
+(pc-trixie) were fine. `walt-image-shell-start` now resets the credentials
+of these units with drop-ins in `/run/systemd/system` (not saved in the
+image). postgresql worked even before the fix. New test:
+`tests/image-shell-debian.sh <image>` (postgresql in a derived image, built
+with `walt image build`; no node needed): 1 failure on the current
+rpi32-debian build, 2 passes with the fix.
 
 To do:
 - rebuild and publish the debian images to ship the fix: **rebuilt** on
@@ -535,10 +563,10 @@ To do:
   rpi32-serial-monitor); `tests/image-shell-debian.sh` passes on the 4
   debian base images, and `tests/smoke.sh -r rpi32-debian rpi3bp` passes
   (6/6). Publishing is left to the user.
-- **Done** (commit `600385b`): `walt-image-shell-start` and
-  `walt-image-shell-shutdown` never ran the scripts of
-  `/bin/walt-image-shell-{start,shutdown}.d/` (`ls dir/*` already prints
-  full paths, and the loop prefixed the directory again).
+- **Done** (commit "debian: run the walt-image-shell-{start,shutdown}.d
+  scripts"): `walt-image-shell-start` and `walt-image-shell-shutdown` never
+  ran the scripts of `/bin/walt-image-shell-{start,shutdown}.d/` (`ls dir/*`
+  already prints full paths, and the loop prefixed the directory again).
 
 ## 17. walt server: node-rw mounts left after an abrupt stop
 
@@ -571,16 +599,17 @@ To do:
 
 ## 18. debian images: ptpd on the WalT network interface
 
-**Done** (walt-images commit `f6fc2de`, pushed on `etienne-dev`):
-`/etc/ptpd.conf` hardcoded `eth0`, which does not exist with predictable
-interface names (pc-x86-64: `ens3`), nor is the WalT network on
-nanopi-r5c (`eth1`). The images now ship a native `ptpd.service` (replacing
-the unit generated from the SysV script) running `/usr/bin/walt-ptpd`,
-which starts `ptpd --foreground -i <iface>` on the interface used to reach
-the WalT server, and fails if it cannot be found. Not started in "walt
-image shell" containers, nor on RPi5 VPN nodes (`walt-vpn` interface).
-`TimeoutStopSec=5` (the generated unit could delay shutdown up to 35 s).
-Tested on a virtual node (ens3, PTP_LISTENING, failure cases).
+**Done** (walt-images commit "debian: native ptpd unit, running on the WalT
+network interface", pushed on `etienne-dev`): `/etc/ptpd.conf` hardcoded
+`eth0`, which does not exist with predictable interface names (pc-x86-64:
+`ens3`), nor is the WalT network on nanopi-r5c (`eth1`). The images now ship
+a native `ptpd.service` (replacing the unit generated from the SysV script)
+running `/usr/bin/walt-ptpd`, which starts `ptpd --foreground -i <iface>` on
+the interface used to reach the WalT server, and fails if it cannot be
+found. Not started in "walt image shell" containers, nor on RPi5 VPN nodes
+(`walt-vpn` interface). `TimeoutStopSec=5` (the generated unit could delay
+shutdown up to 35 s). Tested on a virtual node (ens3, PTP_LISTENING, failure
+cases).
 
 Rebuilt on 2026-11-25: rpi32/rpi64/pc-x86-64/nanopi-r5c debian, and the
 featured k3s-server, k3s-agent, rpi32-rtk-base, rpi32-sd-update,
@@ -595,20 +624,22 @@ node, after the fix of item 20).
 ## 19. pc-x86-64-freebsd image (prototype)
 
 **Imported** on 2026-11-25 from the prototype repository (`~/testbuild`)
-into `base/pc-x86-64/freebsd` (walt-images commit `6c1ddc5`, with a
-README.md on its design). Fixes found while testing it:
+into `base/pc-x86-64/freebsd` (walt-images commit "freebsd: new
+pc-x86-64-freebsd image (prototype)", with a README.md on its design). Fixes
+found while testing it:
 - qemu bsd-user: rlimit resource numbers were not converted to Linux ones;
   pkg 2.9.2 (`setrlimit(RLIMIT_NPROC, 0)`) then failed with "Unable to drop
   privileges: no 'nobody' user", so the image did not build anymore
   (new patch `qemu-bsd-rlimit.patch`).
-- `walt node save` (walt-python-packages `v11-fixes`, `b29d0bfd`):
+- `walt node save` (walt-python-packages `v11-fixes`, commit
+  "walt-dump-diff-tar: fix symlinks, unnamed owners and hidden whiteouts"):
   `walt-dump-diff-tar` hard linked symlinks (FreeBSD's `link()` follows
-  them: "Cross-device link" on `/etc/motd`), failed on directories owned
-  by unnamed users (`chown UNKNOWN`), and linked all hidden whiteouts at a
-  wrong path (`$f` instead of `$wh`), so removals were lost.
-Tested on a virtual node (network-volatile): boot in 32 s, sshd,
-`walt node save` with an added and a removed file, `walt image build`
-with `FROM` and `pkg install`, `walt image cp`.
+  them: "Cross-device link" on `/etc/motd`), failed on directories owned by
+  unnamed users (`chown UNKNOWN`), and linked all hidden whiteouts at a
+  wrong path (`$f` instead of `$wh`), so removals were lost. Tested on a
+  virtual node (network-volatile): boot in 32 s, sshd, `walt node save` with
+  an added and a removed file, `walt image build` with `FROM` and `pkg
+  install`, `walt image cp`.
 
 To do:
 - other boot modes (network-persistent, hybrid-*), physical nodes;
@@ -618,18 +649,18 @@ To do:
 
 ## 20. rpi64-debian: RPi5 VPN node does not boot
 
-**Fixed** on 2026-11-25 (walt-images commit `82c4650`, pushed). Found with
-node rpi5b-vpn: with rpi64-debian (builds of 2026-11-10 and 2026-11-25),
-the node rebooted in a loop (HTTP boot every ~55 s, never connecting to
-the VPN). The serial console showed `cp: can't stat 'export'`, then
-`Empty read.` (tap-wrap), then a kernel panic ("Attempted to kill
-init"). Cause: `mini_ldd` in the initramfs VPN client ran each binary with
-`LD_TRACE_LOADED_OBJECTS=1` to list its libraries; on trixie, `ssh-agent`
-is setgid `_ssh`, glibc ignores this variable for setgid binaries, so
-`ssh-agent` really ran and its output was parsed as libraries. Now
-`ld-linux-aarch64.so.1 --list` is used. With the fix, the node boots over
-the VPN in 37 s, and `tests/smoke.sh rpi64-debian rpi5b-vpn` passes (7/7,
-including "ptpd not started (VPN node)").
+**Fixed** on 2026-11-25 (walt-images commit "rpi64-debian: fix VPN boot
+(setgid ssh-agent)", pushed). Found with node rpi5b-vpn: with rpi64-debian
+(builds of 2026-11-10 and 2026-11-25), the node rebooted in a loop (HTTP
+boot every ~55 s, never connecting to the VPN). The serial console showed
+`cp: can't stat 'export'`, then `Empty read.` (tap-wrap), then a kernel
+panic ("Attempted to kill init"). Cause: `mini_ldd` in the initramfs VPN
+client ran each binary with `LD_TRACE_LOADED_OBJECTS=1` to list its
+libraries; on trixie, `ssh-agent` is setgid `_ssh`, glibc ignores this
+variable for setgid binaries, so `ssh-agent` really ran and its output was
+parsed as libraries. Now `ld-linux-aarch64.so.1 --list` is used. With the
+fix, the node boots over the VPN in 37 s, and `tests/smoke.sh rpi64-debian
+rpi5b-vpn` passes (7/7, including "ptpd not started (VPN node)").
 
 Also: walt-server-vpn logs a traceback at each client connection
 (`OSError: [Errno 9] Bad file descriptor` in `services/vpn.py`, line 82),
