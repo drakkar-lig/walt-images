@@ -789,11 +789,21 @@ must also compare `SIGNED_BOOT` and `BOOT_ORDER`).
    considered (labels), but that would be a bigger design change.
 
    Observed: `walt node boot rpi5b-vpn rpi64-debian` while the node ran
-   rpi64-chirpstack did not reboot it (soft reboot through
-   walt-net-service; the server already switched the NFS root to the
-   debian image, so the running OpenWrt probably ran debian's `reboot`;
-   no PoE reboot outside the walt network). It had to be power-cycled.
-   To investigate (not related to the SD cache).
+   rpi64-chirpstack did not reboot it; it had to be power-cycled.
+   Investigated on 2026-12-09: not related to the OS family (soft reboots
+   openwrt -> debian and debian -> openwrt work). `make install` had just
+   restarted walt-server, so the node was rebooting (lost net-service
+   connection) when `walt node boot` came: soft reboot impossible, PoE
+   reboot impossible (VPN node), and the CLI reported it (hidden by my
+   `| tail -1`). The node then finished booting the old image. Fixed in
+   v11 ("server: forget the net-service listener of disconnected nodes"):
+   the error now says "node is not booted yet" instead of "communication
+   issue, reboot the node". Remaining race, for nodes without PoE: an
+   image change while the node boots. The SD cache check (and the
+   firmware's signature check of HTTP boot) recovers when the switch
+   happens early enough; otherwise the node runs the old image. Idea:
+   the server remembers the reboot request of a node "not booted yet",
+   and sends REBOOT when its net-service connects.
 2. **Image VPN features**: label `walt.vpn.features`, server checks at
    `walt node boot`, `boot/rpi-5-b/walt-vpn-features` written at mount
    (see above). Issue #172 proposes a label `walt.vpn.wifi=1`: use a
