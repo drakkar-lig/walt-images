@@ -803,10 +803,21 @@ must also compare `SIGNED_BOOT` and `BOOT_ORDER`).
    fixed in v11 too ("server: reboot booting nodes when their bootup
    completes"): the server sends REBOOT when the node's net-service
    connects (within its boot timeout); tested on rpi5b-vpn.
-2. **Image VPN features**: label `walt.vpn.features`, server checks at
-   `walt node boot`, `boot/rpi-5-b/walt-vpn-features` written at mount
-   (see above). Issue #172 proposes a label `walt.vpn.wifi=1`: use a
-   feature of `walt.vpn.features` instead.
+2. **Image VPN features**: **done** on 2026-12-09 (not pushed), in v11:
+   walt-python-packages `v11-fixes` "vpn: image VPN features (label
+   walt.vpn.features)" (setup() writes `boot/rpi-5-b/walt-vpn-features`
+   from the label, read with `podman image inspect`; empty file if no
+   label; documented in vpn-boot.md, section 6), and walt-images
+   `etienne-dev` "rpi5 VPN: label walt.vpn.features=sd-cache" (at the end
+   of the 4 rpi64 Dockerfiles, to keep the build cache). Tested on
+   rpi5b-vpn: the per-ip route serves `sd-cache` for the rebuilt
+   rpi64-openwrt, an empty file for rpi64-debian. Mount images are
+   discarded when the server stops, so after an upgrade all images get
+   the file. Not done yet: the server-side check at `walt node boot`
+   (features required by the node, e.g. `wifi-boot`): nothing to check
+   until a node can require a feature, so it belongs to the wifi step.
+   Issue #172 proposes a label `walt.vpn.wifi=1`: use a feature of
+   `walt.vpn.features` instead.
 3. **Early download** (needs 2): when the card's `boot.img` is stale,
    the initramfs reads the features of the target image; if it has
    `sd-cache`, it downloads the new `boot.img` + `boot.sig` to the card
