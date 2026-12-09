@@ -798,12 +798,11 @@ must also compare `SIGNED_BOOT` and `BOOT_ORDER`).
    `| tail -1`). The node then finished booting the old image. Fixed in
    v11 ("server: forget the net-service listener of disconnected nodes"):
    the error now says "node is not booted yet" instead of "communication
-   issue, reboot the node". Remaining race, for nodes without PoE: an
-   image change while the node boots. The SD cache check (and the
-   firmware's signature check of HTTP boot) recovers when the switch
-   happens early enough; otherwise the node runs the old image. Idea:
-   the server remembers the reboot request of a node "not booted yet",
-   and sends REBOOT when its net-service connects.
+   issue, reboot the node". The remaining race (image change while a
+   node without PoE boots, which could leave it on the old image) is
+   fixed in v11 too ("server: reboot booting nodes when their bootup
+   completes"): the server sends REBOOT when the node's net-service
+   connects (within its boot timeout); tested on rpi5b-vpn.
 2. **Image VPN features**: label `walt.vpn.features`, server checks at
    `walt node boot`, `boot/rpi-5-b/walt-vpn-features` written at mount
    (see above). Issue #172 proposes a label `walt.vpn.wifi=1`: use a
