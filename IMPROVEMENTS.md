@@ -768,7 +768,7 @@ must also compare `SIGNED_BOOT` and `BOOT_ORDER`).
      enrollment script provided by the server" (inclusion in v11, to be
      released on 2026-12-16, to be decided);
    - walt-images `etienne-dev` "rpi5 VPN: SD card cache of the boot
-     files" and "rpi5 VPN: enrollment script provided by the server";
+     files" and "rpi5 VPN: enrollment script overridden by the server";
    - walt-node-boot `master` "rpi: archive rpi-5-vpn-sd-cache.tar.gz"
      (to be published on the website).
 
@@ -780,9 +780,13 @@ must also compare `SIGNED_BOOT` and `BOOT_ORDER`).
    the server's script (its service finds `/usr/bin` = `/bin`), which
    reflashed the EEPROM (`0xf71`, `SIGNED_BOOT=1`), then boots over HTTP
    ("Already up-to-date"). Not rebuilt/tested: rpi64-debian, rpi64-alpine,
-   rpi64-chirpstack. Images of walt-images now need a server installing
-   `/bin/walt-vpn-auto-enroll` to enroll VPN nodes: set their label
-   `walt.server.minversion` accordingly once the release is decided.
+   rpi64-chirpstack. No `walt.server.minversion` label: rpi64-debian is
+   the default image of the rpi-5-b model, also for older servers. So
+   images keep their own (older) `walt-vpn-auto-enroll`, at
+   `/bin/walt-vpn-auto-enroll` (moved there at build time when `/bin` is
+   not `/usr/bin`), and recent servers override it (tested with
+   rpi64-openwrt on 2026-12-09). Per-server-version default images were
+   considered (labels), but that would be a bigger design change.
 
    Observed: `walt node boot rpi5b-vpn rpi64-debian` while the node ran
    rpi64-chirpstack did not reboot it (soft reboot through
