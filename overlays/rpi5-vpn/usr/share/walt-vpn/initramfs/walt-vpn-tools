@@ -73,6 +73,52 @@ walt_vpn_http_get() {
     fi
 }
 
+# usage: walt_vpn_sd_cache_supported <url> <sha256>
+# check that the image the server currently serves, whose boot.img has
+# the given sha256, has the VPN feature sd-cache, i.e., its initramfs
+# manages the cache (see vpn-boot.md, section 6). If the card held the
+# boot files of another image, the node would keep booting them, even
+# after a change of image (until the card is emptied).
+# return code: 0 if it has the feature, 1 if not, 2 if the check failed
+# (download error, or the server switched to another image meanwhile)
+walt_vpn_sd_cache_supported() {
+    features="$(walt_vpn_http_get "$1/walt-vpn-features" - 2>/dev/null)" ||
+        return 2
+    # the server may have switched to another image meanwhile
+    # (e.g. walt node boot): check that boot.sig did not change
+    [ "$(walt_vpn_http_get "$1/boot.sig" - 2>/dev/null | head -n 1)" = "$2" ] ||
+        return 2
+    echo "$features" | grep -qx "sd-cache" || return 1
+}
+
+# usage: walt_vpn_sd_cache_write <url> <sha256>
+# download boot.img and check its sha256, then replace boot.img and
+# boot.sig on the card with it and boot.sig.new (already downloaded)
+walt_vpn_sd_cache_write() {
+    if ! walt_vpn_http_get "$1/boot.img" boot.img.new || \
+       [ "$(sha256sum boot.img.new | cut -d ' ' -f 1)" != "$2" ]
+    then
+        echo "WalT VPN: could not download boot.img." >&2
+        rm -f boot.img.new
+        return 1
+    fi
+    # remove boot.sig first and write it last: without it, the firmware
+    # ignores the card
+    rm -f boot.sig
+    mv boot.img.new boot.img
+    mv boot.sig.new boot.sig
+}
+
+# Booted from the card, but the server could not be reached (or not
+# completely): keep the files of the card, which may be the only way to
+# boot (e.g. a network the firmware cannot HTTP-boot from), and reboot
+# to retry, until the server or network is back.
+walt_vpn_sd_cache_retry_later() {
+    echo "WalT VPN: keeping the files of the SD card, rebooting" \
+         "to retry." >&2
+    sleep 10
+}
+
 # usage: walt_vpn_sd_cache_update <server-ip> sd|http
 # (runs in a subshell, in the mount directory of the card)
 # return code 2 means the node should reboot
@@ -84,6 +130,11 @@ walt_vpn_sd_cache_update() {
     then
         echo "WalT VPN: could not download boot.sig." >&2
         rm -f boot.sig.new
+        if [ "$2" = "sd" ]
+        then
+            walt_vpn_sd_cache_retry_later
+            return 2
+        fi
         return 0
     fi
     # the first line of boot.sig is the sha256 of boot.img (the other
@@ -96,30 +147,45 @@ walt_vpn_sd_cache_update() {
             rm -f boot.sig.new
             return 0    # up to date
         fi
-        # the node was directed to another image (e.g. walt node boot):
-        # remove the files of the card, then the firmware HTTP-boots the
-        # right image, and its initramfs fills the card again (if it
-        # supports this cache).
-        echo "WalT VPN: boot files of the SD card are outdated," \
-             "removing them and rebooting." >&2
-        rm -f boot.img boot.sig boot.sig.new
+        # the node was directed to another image (e.g. walt node boot)
+        walt_vpn_sd_cache_supported "$url" "$sha256"
+        case $? in
+        0)  # write the boot files of this image to the card, and reboot
+            # from the card (a single download of boot.img)
+            echo "WalT VPN: updating the boot files of the SD card," \
+                 "then rebooting." >&2
+            walt_vpn_sd_cache_write "$url" "$sha256" ||
+                walt_vpn_sd_cache_retry_later
+            ;;
+        1)  # remove the files of the card: the firmware then HTTP-boots
+            # this image
+            echo "WalT VPN: boot files of the SD card are outdated," \
+                 "removing them and rebooting." >&2
+            rm -f boot.img boot.sig
+            ;;
+        *)  echo "WalT VPN: could not check the features of the image." >&2
+            walt_vpn_sd_cache_retry_later
+            ;;
+        esac
+        rm -f boot.sig.new
         return 2
     fi
     # HTTP boot: the firmware tried the card first, so it has no valid
     # copy. Copy the boot files the server currently serves (i.e., the
-    # ones we booted).
-    echo "WalT VPN: copying the boot files to the SD card." >&2
+    # ones we booted, unless the server just switched to another image).
     rm -f boot.img boot.sig
-    if ! walt_vpn_http_get "$url/boot.img" boot.img.new || \
-       [ "$(sha256sum boot.img.new | cut -d ' ' -f 1)" != "$sha256" ]
-    then
-        echo "WalT VPN: could not download boot.img." >&2
-        rm -f boot.img.new boot.sig.new
-        return 0
-    fi
-    # boot.sig last: until it is there, the firmware ignores the card
-    mv boot.img.new boot.img
-    mv boot.sig.new boot.sig
+    walt_vpn_sd_cache_supported "$url" "$sha256"
+    case $? in
+    0)  echo "WalT VPN: copying the boot files to the SD card." >&2
+        walt_vpn_sd_cache_write "$url" "$sha256"
+        ;;
+    1)  echo "WalT VPN: the image does not support the SD card cache." >&2
+        ;;
+    *)  echo "WalT VPN: could not check the features of the image." >&2
+        ;;
+    esac
+    rm -f boot.sig.new
+    return 0
 }
 
 # usage: walt_vpn_sd_cache <server-ip>

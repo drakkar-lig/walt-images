@@ -71,23 +71,41 @@ card, then HTTP boot) in the EEPROM: the firmware boots `boot.img` and
 `boot.sig` from the SD card if their signature is valid (checked with the
 public key stored in the EEPROM), and HTTP-boots otherwise. Only a FAT
 card holding the file `WALT-VPN-BOOT-CACHE.txt` is used (walt-node-boot
-archive `rpi-5-vpn-sd-cache.tar.gz`). Once the node is in the WalT
-network, the initramfs calls `walt_vpn_sd_cache`, which downloads the
-server's current `boot.sig` (`http://<server-ip>/<HTTP_PATH>/boot.sig`,
-with the server IP given by DHCP; the first line of a `boot.sig` file is
-the sha256 of its `boot.img`), then:
+archive `rpi-5-vpn-sd-cache.tar.gz`).
+
+Images supporting this cache declare it with
+`LABEL walt.vpn.features=sd-cache`, at the end of their `Dockerfile`
+(see `vpn-boot.md`, section 6, in the WalT documentation). When it
+mounts an image, the server writes these features in
+`boot/rpi-5-b/walt-vpn-features`, served with the boot files. The card
+only receives the boot files of images having this feature: the
+initramfs of another image would not manage the card, so the node would
+keep booting this image, even after a change of image.
+
+Once the node is in the WalT network, the initramfs calls
+`walt_vpn_sd_cache`, which downloads the server's current `boot.sig`
+(`http://<server-ip>/<HTTP_PATH>/boot.sig`, with the server IP given by
+DHCP; the first line of a `boot.sig` file is the sha256 of its
+`boot.img`), then:
 * if the node booted from the card
   (`/proc/device-tree/chosen/bootloader/boot-mode` is 1), and the first
   line of the card's `boot.sig` differs from the one of the server's
-  `boot.sig`: the node was directed to another image, so it removes
-  `boot.img` and `boot.sig` from the card and reboots (the firmware then
-  HTTP-boots the right image);
-* if the node booted over HTTP (`boot-mode` 7): the card has no valid
-  copy, so it downloads `boot.img`, checks its sha256 and writes both
-  files to the card.
+  `boot.sig`, the node was directed to another image. If this image has
+  the feature `sd-cache`, it downloads its `boot.img`, checks its sha256,
+  replaces the files of the card and reboots from the card. Otherwise, it
+  removes `boot.img` and `boot.sig` from the card and reboots, and the
+  firmware HTTP-boots the right image;
+* if the node booted over HTTP (`boot-mode` 7), the card has no valid
+  copy: if the image has the feature `sd-cache`, it downloads `boot.img`,
+  checks its sha256 and writes both files to the card.
 
-So only images supporting this cache write to the card, and only their
-own boot files. Failures are logged and the node continues booting.
+So a change of image downloads `boot.img` once, and other boots only
+download `boot.sig`. If the node booted from the card and a download
+fails, it keeps the files of the card and reboots to retry: the card may
+be the only way to boot (e.g. over a network the firmware cannot
+HTTP-boot from), and the server or network should be back soon. Other
+failures (no card, failed copy after an HTTP boot...) are logged, and
+the node continues booting.
 The initramfs needs `hexdump`, `sha256sum`, `wget` or `curl`, and the SD
 card and FAT drivers.
 
