@@ -818,7 +818,26 @@ must also compare `SIGNED_BOOT` and `BOOT_ORDER`).
    until a node can require a feature, so it belongs to the wifi step.
    Issue #172 proposes a label `walt.vpn.wifi=1`: use a feature of
    `walt.vpn.features` instead.
-3. **Early download** (needs 2): when the card's `boot.img` is stale,
+3. **Early download**: **done** on 2026-12-09 (not pushed): walt-images
+   `etienne-dev` "rpi5 VPN: feature sd-cache, early download of the boot
+   files" (also: both paths only cache images with feature `sd-cache`,
+   checking that `boot.sig` did not change meanwhile; a missing features
+   file, i.e. server < v11, means no feature), doc in walt-python-packages
+   `v11-fixes` "vpn: image VPN features". Tested on rpi5b-vpn (console on
+   honshu): card from the old initramfs emptied, HTTP boot + copy; switch
+   to a variant of rpi64-openwrt (other boot.img): early download, then
+   boot from the card; switch to rpi64-debian (no feature): card emptied,
+   HTTP boot; back to rpi64-openwrt: HTTP boot + copy. Then (user
+   request): when booted from the card, a download failure (boot.sig,
+   walt-vpn-features, boot.img, or boot.sig changed meanwhile) keeps the
+   card and reboots to retry (the card may be the only way to boot, e.g.
+   over wifi); only an image without the feature empties the card (a
+   node moved to another platform must go through the recovery
+   procedure anyway: its EEPROM holds the key of its server). Tested:
+   boot.img hidden on the
+   server, node looped keeping its card, recovered once restored.
+   Original plan:
+   when the card's `boot.img` is stale,
    the initramfs reads the features of the target image; if it has
    `sd-cache`, it downloads the new `boot.img` + `boot.sig` to the card
    (checking the sha256) and reboots from the card: one download per
