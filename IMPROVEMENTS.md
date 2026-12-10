@@ -917,9 +917,11 @@ must also compare `SIGNED_BOOT` and `BOOT_ORDER`).
      alone; lease renewals keep the tunnel (2-minute leases). Bug found
      and fixed: brcmfmac waited 60s for the firmware sysfs fallback in
      the initramfs (node looped until the SD card was removed).
-   - Open (pre-existing): over ethernet, a VPN node behind a foreign
-     network never renews its DHCP lease (one-shot `udhcpc -q`).
-     Proposed: one persistent DHCP client in the shared RAM rootfs for
-     both links (`walt_vpn_dhcp_start`, `udhcpc -r` on ethernet); waiting
-     for the user's decision. Debian/Alpine use `ipconfig`/their own
-     tools: same issue.
+   - Pre-existing issue: over ethernet, a VPN node behind a foreign
+     network never renewed its DHCP lease (one-shot `udhcpc -q`). Fixed
+     for rpi64-openwrt on 2026-12-10 (commit "rpi5 VPN: renew the DHCP
+     lease of the physical link over ethernet too"): one persistent DHCP
+     client in the shared RAM rootfs for both links
+     (`walt_vpn_dhcp_start`, `udhcpc -r` on ethernet); renewals tested
+     live on both links. Debian/Alpine use `ipconfig`/their own tools:
+     same issue, to fix with their Wi-Fi support.
