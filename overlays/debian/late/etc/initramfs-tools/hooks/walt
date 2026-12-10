@@ -39,6 +39,24 @@ then
     cp /usr/share/walt-vpn/initramfs/* "${DESTDIR}/scripts/"
 fi
 
+# VPN over Wi-Fi (see walt-vpn-tools): firmware of the Wi-Fi chip of the
+# Raspberry Pi 5 (wpa_supplicant and the brcmfmac modules are listed in
+# walt-*.binaries and walt-*.modules). The driver must only be loaded
+# when the node uses Wi-Fi (walt_vpn_wifi_start loads it explicitly), so
+# that the network setup of other nodes does not wait for wlan0: block
+# its automatic loading in the initramfs.
+if [ -d /usr/share/walt-vpn/initramfs ] && command -v wpa_supplicant >/dev/null
+then
+    for f in /usr/lib/firmware/regulatory.db /usr/lib/firmware/regulatory.db.p7s \
+             /usr/lib/firmware/brcm/brcmfmac43455-sdio.* \
+             /usr/lib/firmware/cypress/cyfmac43455-sdio*
+    do
+        [ -e "$f" ] && copy_file firmware "$f"
+    done
+    mkdir -p "${DESTDIR}/etc/modprobe.d"
+    echo "blacklist brcmfmac" > "${DESTDIR}/etc/modprobe.d/walt-vpn-wifi.conf"
+fi
+
 # modules needed
 for mod in $(cat /etc/initramfs-tools/hooks/walt-*.modules)
 do

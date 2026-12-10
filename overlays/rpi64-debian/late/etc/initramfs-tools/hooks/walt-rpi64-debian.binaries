@@ -1,1 +1,1 @@
-tap-wrap ssh ssh-agent ssh-add
+tap-wrap ssh ssh-agent ssh-add wpa_supplicant

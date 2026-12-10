@@ -5,13 +5,24 @@ the WalT documentation). A good part of this procedure lives inside the OS
 image; overlay `overlays/rpi5-vpn` holds the files shared by the images
 which support it (paths below are relative to the overlay):
 
-* `usr/share/walt-vpn/initramfs/walt-vpn-client`, `walt-vpn-tools`: VPN
-  client, run by the initramfs (read the VPN parameters in the bootloader
-  EEPROM configuration, establish the SSH tunnel, or check the WalT server
-  when the node boots inside a walt network). Both files must be in the
-  same directory of the initramfs.
-  `walt-vpn-tools` also manages the SD card cache of the boot files
-  (`walt_vpn_sd_cache`, see below).
+* `usr/share/walt-vpn/initramfs/`: the network setup of VPN nodes in the
+  initramfs, common to the images. These files must be in the same
+  directory of the initramfs:
+  * `walt-vpn-tools`: the functions the init script of each image calls
+    (`walt_vpn_wifi_link`, `walt_vpn_wifi_setup`, `walt_vpn_setup`):
+    network setup over Wi-Fi (see below), check of the WalT server when
+    the node boots inside a walt network, DHCP lease renewal, VPN tunnel,
+    SD card cache of the boot files (`walt_vpn_sd_cache`, see below);
+  * `walt-vpn-client`: VPN client (reads the VPN parameters in the
+    bootloader EEPROM configuration, establishes the SSH tunnel, or
+    checks the WalT server);
+  * `walt-vpn-udhcpc.script`: script of the DHCP client of busybox
+    (`udhcpc`), which saves the lease parameters in
+    `/run/net-<interface>.conf`;
+  * `walt-vpn-os`, provided by each image (see below): the functions
+    which differ between OS (currently only `walt_os_log`), and the
+    directory of these scripts (`WALT_VPN_SCRIPTS`). The init script
+    sources it, and it sources `walt-vpn-tools`.
 * `usr/share/walt-vpn/tap-wrap.c`: TAP interface of the tunnel, compiled
   at image build time to `/usr/bin/tap-wrap`.
 * `usr/bin/walt-vpn-auto-enroll`: enrolls the node on first boot, and
@@ -46,14 +57,15 @@ not listen on other network interfaces (the physical interface used by the
 tunnel, or a USB network adapter plugged in by someone). Each image runs
 `/usr/sbin/walt-sshd-listen-address` at boot, before sshd.
 
-Each image provides the rest (how the initramfs runs the VPN client, the
+Each image provides the rest (its `walt-vpn-os`, the init script calling
+the functions of `walt-vpn-tools` and the content of the initramfs, the
 service starting `walt-vpn-auto-enroll`, kernel features):
 
-| image          | initramfs                                     | services (enrollment, sshd) |
+| image          | initramfs (init script; `walt-vpn-os`)        | services (enrollment, sshd) |
 |----------------|-----------------------------------------------|-----------------------------|
-| `rpi64-debian` | `scripts/walt` (initramfs-tools)              | systemd                     |
-| `rpi64-openwrt`| custom (`base/rpi64/openwrt/initramfs`)       | procd (*)                   |
-| `rpi64-alpine` | mkinitfs, `/sbin/mount.walt`                  | OpenRC                      |
+| `rpi64-debian` | initramfs-tools: `scripts/walt` (overlay `debian`); overlay `rpi64-debian` | systemd |
+| `rpi64-openwrt`| custom: `base/rpi64/openwrt/initramfs`        | procd (*)                   |
+| `rpi64-alpine` | mkinitfs: `/sbin/mount.walt` (overlay `alpine`); overlay `rpi64-alpine` | OpenRC |
 | `rpi64-chirpstack` | same as `rpi64-openwrt`                   | procd (*)                   |
 
 (*) `rpi64-openwrt` and `rpi64-chirpstack` have no sshd (dropbear) restriction: its firewall
@@ -130,16 +142,21 @@ outside the WalT network must be renewed while the node runs:
 keeping the same address does not reconfigure the interface). Like
 `wpa_supplicant`, it keeps running after the switch to the OS, so both
 run in the mini rootfs in RAM shared with the ssh client of the tunnel
-(`/run/walt-vpn-rootfs`, see `walt-vpn-tools`). Over ethernet, the
-initramfs first makes a one-shot DHCP request (to detect whether the
-node is in the WalT network), then starts `walt_vpn_dhcp_start`,
-requesting the same address, before establishing the tunnel
-(`rpi64-openwrt` only for now).
+(`/run/walt-vpn-rootfs`, see `walt-vpn-tools`). Over ethernet, the init
+script first configures the interface its own way (e.g. `ipconfig` on
+debian), which tells whether the node is in the WalT network; outside,
+`walt_vpn_setup` then starts `walt_vpn_dhcp_start`, requesting the same
+address, before establishing the tunnel.
 
 Images supporting the VPN over Wi-Fi declare `wifi-boot` in
-`walt.vpn.features` (currently `rpi64-openwrt`; its initramfs includes
-`wpa_supplicant`, the brcmfmac modules and the firmware of the Wi-Fi
-chip, see `base/rpi64/openwrt/initramfs/make-initramfs.sh`).
+`walt.vpn.features` (`rpi64-debian`, `rpi64-openwrt`, `rpi64-alpine`):
+their initramfs includes `wpa_supplicant`, the brcmfmac modules, the
+firmware of the Wi-Fi chip and the regulatory database
+(`regulatory.db`; see `hooks/walt` of overlay `debian`,
+`base/rpi64/openwrt/initramfs/make-initramfs.sh`, and the mkinitfs
+features in `customize.sh` of overlay `alpine`). On debian, the
+initramfs blocks the automatic loading of the driver, so that the
+network setup of nodes using ethernet does not wait for `wlan0`.
 
 ## Kernel of `rpi64-debian` on the Raspberry Pi 5
 

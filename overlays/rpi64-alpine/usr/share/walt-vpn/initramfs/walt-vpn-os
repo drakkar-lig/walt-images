@@ -1,0 +1,11 @@
+#!/bin/sh
+# Functions of the initramfs network setup specific to rpi64-alpine, see
+# walt-vpn-tools (/sbin/mount.walt sources this file).
+
+WALT_VPN_SCRIPTS=/usr/share/walt-vpn/initramfs
+
+walt_os_log() {
+    echo "walt-initramfs: $*"
+}
+
+. $WALT_VPN_SCRIPTS/walt-vpn-tools

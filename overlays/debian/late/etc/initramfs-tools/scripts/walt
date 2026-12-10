@@ -32,92 +32,34 @@ walt_bottom()
 }
 
 
-walt_set_resolv_conf() {
-    for dns_server in "$IPV4DNS0" "$IPV4DNS1"
-    do
-        if [ ! -z "$dns_server" -a "$dns_server" != "0.0.0.0" ]
+# network setup, only once (walt_mount_root_impl may be retried)
+walt_network_setup()
+{
+    [ "${walt_network_done}" = "yes" ] && return 0
+    if [ -e /scripts/walt-vpn-os ]
+    then
+        # VPN-capable image (see walt-vpn-tools, from overlay rpi5-vpn):
+        # Wi-Fi for VPN nodes using it, ethernet otherwise, then the VPN
+        # if relevant
+        . /scripts/walt-vpn-os
+        if walt_vpn_wifi_link
         then
-            echo "nameserver $dns_server" >> /etc/resolv.conf
+            walt_vpn_wifi_setup
+        else
+            configure_networking
+            . /run/net-*.conf
         fi
-    done
-}
-
-update_dhcp_config() {
-    interface="$1"
-    run_file="/run/net-${interface}.conf"
-    rm -f "$run_file"
-    for ROUNDTTT in 2 3 4 6 9 16 25 36 64 100; do
-        ipconfig -t ${ROUNDTTT} -c dhcp -d "${interface}"
-        [ -e "$run_file" ] && break
-    done
-    . "$run_file"
-}
-
-write_nc_custom() {
-    # For obvious security reasons, walt-init should bind
-    # walt-net-service only to the IP address used by the
-    # VPN interface.
-    # We prepare a script in /run, which will be detected
-    # and called by walt-net-service.
-    ip="$1"
-    cat > /run/nc-custom.sh << EOF
-#!/bin/sh
-exec nc -s "$ip" "\$@"
-EOF
-    # note: /run is mounted with noexec, so chmod would be
-    # useless. Instead, walt-net-service will call it using
-    # "sh /run/nc-custom.sh <args>".
+        walt_vpn_setup "${DEVICE}"
+    else
+        configure_networking
+    fi
+    walt_network_done=yes
 }
 
 # parse walt bootargs and mount walt
 walt_mount_root_impl()
 {
-    # local networking setup
-    configure_networking
-
-    # setup the VPN if relevant
-    if [ -e scripts/walt-vpn-client ]
-    then
-        . scripts/walt-vpn-tools
-        if walt_vpn_enabled
-        then
-            . /run/net-*.conf
-            walt_set_resolv_conf
-            if [ "${DNSDOMAIN}" = "walt" ]
-            then
-                # According to the local network configuration, we are
-                # already connected to the WalT network.
-                # Let's verify that securely.
-                if ! scripts/walt-vpn-client --check-server
-                then
-                    echo "** WalT VPN: This VPN-enabled node cannot boot" \
-                            "from another WalT network."
-                    echo "** WalT VPN: aborting boot procedure."
-                    sleep 5
-                    reboot -f now
-                    exit
-                fi
-                # ok
-                echo "Already in WalT network: bypassing WalT VPN establishment."
-                # no need for the VPN, however we must reconfigure the network
-                # with the mac address corresponding to final VPN bootup
-                # (to reflect the netsetup=[LAN|NAT] case, for instance)
-                ip link set down dev "${DEVICE}"
-                ip link set address "$(get_vpn_mac)" dev "${DEVICE}"
-                ip link set up dev "${DEVICE}"
-                update_dhcp_config "${DEVICE}"
-            else
-                # setup the VPN
-                scripts/walt-vpn-client
-                # network setup over the VPN
-                update_dhcp_config "walt-vpn"
-                # prepare /run/nc-custom.sh
-                write_nc_custom "${IPV4ADDR}"
-            fi
-            # SD card cache of the boot files (may reboot the node)
-            walt_vpn_sd_cache "${ROOTSERVER}"
-        fi
-    fi
+    walt_network_setup
 
     # root filesystem mounting
     proto="$WALT_NETFS_PROTO"

@@ -8,8 +8,8 @@ ROOT_USER_PASSWD_ENTRY="root:x:0:0:root:/root:/bin/sh"
 # this script and walt-vpn-tools may be installed in any directory of
 # the initramfs (e.g. /scripts in debian images)
 this_program="$(realpath $0)"
-SCRIPTS_DIR="$(dirname "$this_program")"
-. "$SCRIPTS_DIR/walt-vpn-tools"
+WALT_VPN_SCRIPTS="$(dirname "$this_program")"
+. "$WALT_VPN_SCRIPTS/walt-vpn-tools"
 
 # Two cases:
 #
@@ -118,8 +118,8 @@ setup_rootfs() {
     setup_dot_ssh "root/.ssh"
     cd $WALT_VPN_ROOTFS
     echo "$ROOT_USER_PASSWD_ENTRY" > etc/passwd
-    mkdir -p ".$SCRIPTS_DIR"
-    cp -a "$SCRIPTS_DIR/." ".$SCRIPTS_DIR/"
+    mkdir -p ".$WALT_VPN_SCRIPTS"
+    cp -a "$WALT_VPN_SCRIPTS/." ".$WALT_VPN_SCRIPTS/"
 }
 
 ssh_loop() {

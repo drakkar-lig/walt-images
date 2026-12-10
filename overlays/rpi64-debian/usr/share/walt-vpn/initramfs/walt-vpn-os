@@ -1,0 +1,12 @@
+#!/bin/sh
+# Functions of the initramfs network setup specific to rpi64-debian, see
+# walt-vpn-tools (the boot script scripts/walt of initramfs-tools sources
+# this file).
+
+WALT_VPN_SCRIPTS=/scripts
+
+walt_os_log() {
+    echo "walt-initramfs: $*"
+}
+
+. $WALT_VPN_SCRIPTS/walt-vpn-tools

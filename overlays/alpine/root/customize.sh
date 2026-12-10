@@ -53,8 +53,13 @@ if [ "$vpn_capable_image" = 1 ]
 then
     # VPN tunnel (initramfs), VPN enrollment (keygen, curl, rpi-eeprom
     # tools, flashrom), generation of /boot/rpi-5-b/boot.img
+    # VPN over Wi-Fi (initramfs): wpa_supplicant, and wireless-regdb
+    # (without regulatory.db, cfg80211 retries calling the obsolete crda
+    # helper for about 30s, and the init of the initramfs waits for the
+    # end of these events)
     PACKAGES="$PACKAGES openssh-client openssh-keygen curl python3 \
-              py3-pycryptodomex flashrom mtools dosfstools"
+              py3-pycryptodomex flashrom mtools dosfstools wpa_supplicant \
+              wireless-regdb"
 fi
 
 # Install packages
@@ -90,7 +95,17 @@ then
     echo 'FIRMWARE_RELEASE_STATUS="default"' > /etc/default/rpi-eeprom-update
     cd /
     rm -rf /tmp/rpi-eeprom*
-    # VPN client in the initramfs (see /sbin/mount.walt)
+    # VPN client in the initramfs (see /sbin/mount.walt).
+    # mkinitfs only includes the firmware files the modules declare (it
+    # removes the others from /lib/firmware): copy the files specific to
+    # the Wi-Fi chip of the Raspberry Pi 5 to another directory, which the
+    # kernel parameter firmware_class.path adds to the firmware search
+    # path (see /boot/common-rpi/cmdline-*.txt of overlay rpi64-alpine).
+    fw=/usr/share/walt-vpn/firmware
+    mkdir -p $fw/brcm
+    cp -L /lib/firmware/brcm/brcmfmac43455-sdio.txt.zst \
+          /lib/firmware/brcm/brcmfmac43455-sdio.raspberrypi,5-model-b.* \
+          $fw/brcm/
     cat > /etc/mkinitfs/features.d/walt-vpn.files << EOF
 /usr/bin/ssh
 /usr/bin/ssh-agent
@@ -98,6 +113,10 @@ then
 /usr/bin/tap-wrap
 /usr/share/walt-vpn/initramfs/walt-vpn-client
 /usr/share/walt-vpn/initramfs/walt-vpn-tools
+/usr/share/walt-vpn/initramfs/walt-vpn-os
+/usr/share/walt-vpn/initramfs/walt-vpn-udhcpc.script
+/sbin/wpa_supplicant
+/usr/share/walt-vpn/firmware
 EOF
     cat > /etc/mkinitfs/features.d/walt-vpn.modules << EOF
 kernel/drivers/net/tun.ko*
@@ -107,6 +126,8 @@ kernel/drivers/mmc/host/sdhci*.ko*
 kernel/fs/fat/*
 kernel/fs/nls/nls_cp437.ko*
 kernel/fs/nls/nls_iso8859-1.ko*
+kernel/drivers/net/wireless/broadcom/brcm80211/*
+kernel/net/wireless/cfg80211.ko*
 EOF
     WALT_VPN_FEATURE="walt-vpn"
     # /bin/walt-vpn-auto-enroll: WalT servers >= v11 override it there

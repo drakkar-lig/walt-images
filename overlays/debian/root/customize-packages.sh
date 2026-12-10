@@ -15,7 +15,8 @@ PACKAGES="init ssh openssh-server usbutils \
     htop e2fsprogs dosfstools iputils-ping python3-serial ntpsec-ntpdate \
     ifupdown lockfile-progs ptpd initramfs-tools nfs-common \
     jq"
-PACKAGES_RPI5_VPN="mtools curl"    # for VPN enrollment, boot.img
+# VPN enrollment, boot.img, Wi-Fi
+PACKAGES_RPI5_VPN="mtools curl wpasupplicant wireless-regdb"
 PACKAGES_NO_RECOMMENDS="cron"
 
 PACKAGES_FIRMWARE="firmware-realtek firmware-bnx2 firmware-bnx2x firmware-qlogic \

@@ -1,0 +1,12 @@
+#!/bin/sh
+# Functions of the initramfs network setup specific to rpi64-openwrt (and
+# rpi64-chirpstack), see walt-vpn-tools.
+
+WALT_VPN_SCRIPTS=/scripts
+
+# messages are printed on the console, and later available with logread
+walt_os_log() {
+    echo "walt-initramfs: $*" > /dev/kmsg
+}
+
+. $WALT_VPN_SCRIPTS/walt-vpn-tools

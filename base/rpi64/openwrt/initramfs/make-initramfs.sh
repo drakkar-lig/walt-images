@@ -199,7 +199,8 @@ fi
 
 mkdir -p proc sys dev run etc root tmp newroot scripts
 cp "$THIS_DIR/init" .
-cp "$THIS_DIR/udhcpc.script" "$ROOTFS"/usr/share/walt-vpn/initramfs/* scripts/
+cp "$THIS_DIR/walt-vpn-os" scripts/
+cp "$ROOTFS"/usr/share/walt-vpn/initramfs/* scripts/
 find . | cpio -o -H newc -R 0:0 --quiet | gzip -9 > "$OUTPUT"
 cd /
 rm -rf "$INITRAMFS"

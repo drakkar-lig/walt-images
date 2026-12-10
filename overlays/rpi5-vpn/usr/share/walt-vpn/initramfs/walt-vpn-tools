@@ -1,4 +1,11 @@
 #!/bin/sh
+# Network setup of Raspberry Pi 5 VPN nodes in the initramfs, common to
+# the images (see the WalT documentation, vpn-boot.md, and the README of
+# base/common/rpi5-vpn in the walt-images repository).
+# The init script of the initramfs sources walt-vpn-os, which implements
+# the few functions which differ between OS, sets WALT_VPN_SCRIPTS (the
+# directory of these scripts in the initramfs) and sources this file.
+# walt-vpn-client sources this file too.
 
 # inspired by the python code of rpi-eeprom-config
 read_eeprom_config() {
@@ -78,11 +85,15 @@ WALT_VPN_ROOTFS="/run/walt-vpn-rootfs"
 
 # usage: walt_vpn_copy_binary <command>
 # copy the binary of a command and its libraries to the mini rootfs (with
-# the same paths), and make the command available in its /usr/bin
+# the same paths), and make the command available in its /usr/bin.
+# Files already there are not copied again: cp would rewrite them in
+# place, and a running program mapping them (e.g. wpa_supplicant and
+# libc.so.6 on debian) could crash (SIGBUS).
 walt_vpn_copy_binary() {
     binary="$(realpath "$(which "$1")")"
     for f in "$binary" $(mini_ldd "$binary")
     do
+        [ -e "$WALT_VPN_ROOTFS$f" ] && continue
         mkdir -p "$WALT_VPN_ROOTFS$(dirname "$f")"
         cp "$f" "$WALT_VPN_ROOTFS$f"
     done
@@ -109,25 +120,49 @@ walt_vpn_rootfs_setup() {
     "$(realpath "$(which busybox)")" --install -s $WALT_VPN_ROOTFS/usr/bin/
 }
 
-# usage: walt_vpn_dhcp_start <interface> <udhcpc-script> [<ip>]
+# DHCP: the DHCP client of busybox (udhcpc) runs walt-vpn-udhcpc.script,
+# which configures the interface and saves the lease parameters in
+# /run/net-<interface>.conf (with the same variable names as the ipconfig
+# tool of debian's initramfs: DEVICE, IPV4ADDR, ROOTSERVER, HOSTNAME...).
+
+# usage: walt_vpn_dhcp_once <interface>
+# configure the interface with a one-shot DHCP request (the lease is not
+# renewed), and load the lease parameters
+walt_vpn_dhcp_once() {
+    rm -f /run/net-$1.conf
+    ip link set up dev $1
+    for i in $(seq 10)
+    do
+        udhcpc -i $1 -s $WALT_VPN_SCRIPTS/walt-vpn-udhcpc.script -q -n -f \
+            -t 10 -T 2 -O hostname -O domain >/dev/null 2>&1 || true
+        [ -e /run/net-$1.conf ] && break
+    done
+    [ -e /run/net-$1.conf ] || {
+        echo "WalT VPN: DHCP failed on $1." >&2
+        return 1
+    }
+    . /run/net-$1.conf
+}
+
+# usage: walt_vpn_dhcp_start <interface> [<ip>]
 # Configure the interface of the physical link of a VPN node (ethernet
-# or Wi-Fi) with the DHCP client of busybox (udhcpc), run from the mini
-# rootfs: it keeps running to renew the lease, also after the switch to
-# the OS. With <ip>, request this address (given by a previous request).
-# The script given must save the lease parameters in
-# /run/net-<interface>.conf (the file is copied to the /run of the
-# initramfs). Note: udhcpc deconfigures the interface when it starts, so
-# this must be done before the tunnel is established.
+# or Wi-Fi) with udhcpc, run from the mini rootfs: it keeps running to
+# renew the lease, also after the switch to the OS. With <ip>, request
+# this address (given by a previous request). The lease parameters are
+# copied to the /run of the initramfs, and loaded. Note: udhcpc
+# deconfigures the interface when it starts, so this must be done before
+# the tunnel is established.
 walt_vpn_dhcp_start() {
     walt_vpn_rootfs_setup
     walt_vpn_copy_binary ip
-    cp "$2" $WALT_VPN_ROOTFS/etc/udhcpc.script
+    cp $WALT_VPN_SCRIPTS/walt-vpn-udhcpc.script $WALT_VPN_ROOTFS/etc/
     rm -f $WALT_VPN_ROOTFS/run/net-$1.conf
     # udhcpc goes to the background once it obtains a lease
     for i in $(seq 10)
     do
-        chroot $WALT_VPN_ROOTFS udhcpc -i $1 -s /etc/udhcpc.script -n \
-            -t 10 -T 2 -O hostname -O domain ${3:+-r $3} \
+        chroot $WALT_VPN_ROOTFS udhcpc -i $1 \
+            -s /etc/walt-vpn-udhcpc.script -n \
+            -t 10 -T 2 -O hostname -O domain ${2:+-r $2} \
             >/dev/null 2>&1 && break
     done
     [ -e $WALT_VPN_ROOTFS/run/net-$1.conf ] || {
@@ -135,11 +170,12 @@ walt_vpn_dhcp_start() {
         return 1
     }
     cp $WALT_VPN_ROOTFS/run/net-$1.conf /run/
+    . /run/net-$1.conf
 }
 
 WALT_VPN_WIFI_DEV="wlan0"
 
-# usage: walt_vpn_wifi_start <udhcpc-script>
+# usage: walt_vpn_wifi_start
 # Connect to the Wi-Fi network of the EEPROM config, then configure wlan0
 # with walt_vpn_dhcp_start.
 walt_vpn_wifi_start() {
@@ -151,7 +187,9 @@ walt_vpn_wifi_start() {
     # while the driver loads.
     fw_fallback=/proc/sys/kernel/firmware_config/ignore_sysfs_fallback
     [ ! -e $fw_fallback ] || echo 1 > $fw_fallback
-    modprobe brcmfmac
+    # (debian's initramfs exports MODPROBE_OPTIONS=-qb, which would apply
+    # the blacklist of the driver, see hooks/walt of overlay debian)
+    ( unset MODPROBE_OPTIONS; modprobe brcmfmac )
     for i in $(seq 30)
     do
         [ -e /sys/class/net/$dev ] && break
@@ -186,7 +224,7 @@ EOF
         echo "WalT VPN: could not connect to the Wi-Fi network." >&2
         return 1
     }
-    walt_vpn_dhcp_start $dev "$1"
+    walt_vpn_dhcp_start $dev
 }
 
 # SD card cache of boot.img and boot.sig (see the WalT documentation,
@@ -382,4 +420,114 @@ walt_vpn_sd_cache() {
         reboot -f
     fi
     return 0
+}
+
+# Network setup of the initramfs (common to the images)
+# -----------------------------------------------------
+# The init script of an image calls:
+# * walt_vpn_wifi_link: if true (VPN node using Wi-Fi), the init script
+#   calls walt_vpn_wifi_setup instead of setting up ethernet itself;
+# * then walt_vpn_setup <interface>, with the interface just configured.
+# They use walt_os_log, implemented by walt-vpn-os.
+
+# usage: walt_vpn_failure <message>
+walt_vpn_failure() {
+    walt_os_log "WalT VPN: $*"
+    walt_os_log "WalT VPN: rebooting in 10s."
+    sleep 10
+    reboot -f
+}
+
+# true if the node is a VPN node connected over Wi-Fi (node setting
+# vpn.link=wifi): it does not use ethernet
+walt_vpn_wifi_link() {
+    walt_vpn_enabled && [ "$(get_vpn_link)" = "wifi" ]
+}
+
+# configure wlan0 (on failure, reboot to retry), and load the lease
+# parameters
+walt_vpn_wifi_setup() {
+    walt_os_log "network setup (Wi-Fi, DHCP)."
+    # (not piped to walt_os_log: the daemons it starts could keep the pipe
+    # open)
+    walt_vpn_wifi_start > /run/walt-vpn-wifi.log 2>&1
+    rc=$?
+    while read line; do walt_os_log "$line"; done < /run/walt-vpn-wifi.log
+    [ $rc = 0 ] || walt_vpn_failure "Wi-Fi network setup failed."
+}
+
+walt_vpn_set_resolv_conf() {
+    rm -f /etc/resolv.conf
+    for dns_server in "$IPV4DNS0" "$IPV4DNS1"
+    do
+        if [ -n "$dns_server" -a "$dns_server" != "0.0.0.0" ]
+        then
+            echo "nameserver $dns_server" >> /etc/resolv.conf
+        fi
+    done
+}
+
+# For obvious security reasons, walt-init should bind walt-net-service
+# only to the IP address of the VPN interface: walt-net-service detects
+# and calls the script /run/nc-custom.sh (with "sh", since /run may be
+# mounted with noexec).
+walt_vpn_write_nc_custom() {
+    cat > /run/nc-custom.sh << EOF
+#!/bin/sh
+exec nc -s "$1" "\$@"
+EOF
+}
+
+# usage: walt_vpn_setup <interface>
+# Called once the interface is configured (/run/net-<interface>.conf
+# exists). If the node is a VPN node: inside the WalT network, verify it
+# and reconfigure the interface with the VPN MAC address; outside, renew
+# the lease of the interface (walt_vpn_dhcp_start) and establish the VPN
+# tunnel. Then update the SD card cache (may reboot the node). On return,
+# the lease parameters of the interface the OS must use (DEVICE,
+# IPV4ADDR, ROOTSERVER, HOSTNAME...) are loaded.
+walt_vpn_setup() {
+    . /run/net-$1.conf
+    # load the drivers if they are modules (debian, alpine)
+    modprobe -q -a tun nvmem-rmem 2>/dev/null || true
+    walt_vpn_enabled || return 0
+    walt_vpn_set_resolv_conf
+    if [ "${DNSDOMAIN}" = "walt" ]
+    then
+        # According to the local network configuration, we are
+        # already connected to the WalT network.
+        # Let's verify that securely.
+        $WALT_VPN_SCRIPTS/walt-vpn-client --check-server ||
+            walt_vpn_failure "This VPN-enabled node cannot boot from" \
+                             "another WalT network."
+        walt_os_log "Already in WalT network: bypassing WalT VPN" \
+                    "establishment."
+        # no need for the VPN, however we must reconfigure the network
+        # with the mac address corresponding to final VPN bootup
+        # (to reflect the netsetup=[LAN|NAT] case, for instance)
+        ip link set down dev "${DEVICE}"
+        ip link set address "$(get_vpn_mac)" dev "${DEVICE}"
+        walt_vpn_dhcp_once "${DEVICE}" ||
+            walt_vpn_failure "DHCP failed on ${DEVICE}."
+    else
+        # the lease of the physical link must be renewed: over ethernet,
+        # replace the one-shot DHCP request of the init script by a DHCP
+        # client which keeps running (over Wi-Fi, it is already running)
+        if [ "${DEVICE}" != "$WALT_VPN_WIFI_DEV" ]
+        then
+            walt_vpn_dhcp_start "${DEVICE}" "${IPV4ADDR}" ||
+                walt_vpn_failure "DHCP failed on ${DEVICE}."
+            walt_vpn_set_resolv_conf
+        fi
+        walt_os_log "WalT VPN: establishing the VPN tunnel."
+        $WALT_VPN_SCRIPTS/walt-vpn-client ||
+            walt_vpn_failure "could not establish the VPN tunnel."
+        # network setup over the VPN
+        walt_vpn_dhcp_once walt-vpn ||
+            walt_vpn_failure "DHCP failed on walt-vpn."
+        walt_vpn_write_nc_custom "${IPV4ADDR}"
+    fi
+    # SD card cache of the boot files (may reboot the node)
+    walt_vpn_sd_cache "${ROOTSERVER}" 2>&1 |
+        while read line; do walt_os_log "$line"; done
 }

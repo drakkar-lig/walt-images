@@ -1,9 +1,9 @@
 #!/bin/sh
-# udhcpc script of the initramfs (see init).
-# On a new lease, configure the interface, and save the lease parameters
-# in /run/net-<interface>.conf, with the same variable names as the
-# "ipconfig" tool of debian's initramfs (the VPN scripts of overlay
-# rpi5-vpn expect them).
+# Script of the DHCP client of busybox (udhcpc) in the initramfs (see
+# walt-vpn-tools; the initramfs of rpi64-openwrt also uses it for nodes
+# without VPN). On a new lease, configure the interface, and save the
+# lease parameters in /run/net-<interface>.conf, with the same variable
+# names as the "ipconfig" tool of debian's initramfs.
 # On the physical link of VPN nodes outside the WalT network (ethernet or
 # Wi-Fi), udhcpc keeps running to renew the lease (see walt_vpn_dhcp_start
 # in walt-vpn-tools): a renewal keeping the same address does not
