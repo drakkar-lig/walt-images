@@ -90,7 +90,7 @@ Host *
   ConnectTimeout ${SSH_CONNECT_TIMEOUT}
   ServerAliveInterval ${SSH_SERVER_ALIVE_INTERVAL}
   ForwardAgent yes
-  LogLevel QUIET
+  LogLevel ERROR
   RequestTTY no
 EOF
 }
@@ -126,10 +126,11 @@ ssh_loop() {
     while true
     do
         time -f "%e" -o "./delay_file" -- \
-            ssh "walt-vpn-entrypoint" 2>/dev/null || true
+            ssh "walt-vpn-entrypoint" 2>./ssh_errors || true
         delay=$(tail -n 1 delay_file | sed -e "s/\..*$//")
         if [ "$delay" -lt "$SSH_MIN_ALIVE_TIME" ]
         then
+            cat ./ssh_errors >&2
             echo "SSH connection ended too quickly. Rebooting." >&2
             reboot -f now
         else
