@@ -139,6 +139,18 @@ then
         ip link set address "$(get_vpn_mac)" dev "${DEVICE}"
         update_dhcp_config "${DEVICE}"
     else
+        # outside the WalT network, the lease of the physical link must
+        # be renewed: over ethernet, replace the one-shot DHCP request
+        # above by a DHCP client which keeps running (see
+        # walt_vpn_dhcp_start; over Wi-Fi, it is already running)
+        if [ "${DEVICE}" != "$WALT_VPN_WIFI_DEV" ]
+        then
+            walt_vpn_dhcp_start "${DEVICE}" /scripts/udhcpc.script \
+                "${IPV4ADDR}" 2>/dev/kmsg ||
+                failure "WalT VPN: network setup failed."
+            . "/run/net-${DEVICE}.conf"
+            walt_set_resolv_conf
+        fi
         log "WalT VPN: establishing the VPN tunnel."
         /scripts/walt-vpn-client
         # network setup over the VPN

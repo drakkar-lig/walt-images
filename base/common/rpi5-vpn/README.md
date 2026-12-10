@@ -116,21 +116,30 @@ A node with `WALT_VPN_LINK=wifi` in its EEPROM (node setting
 (the firmware cannot HTTP-boot over Wi-Fi), and its initramfs only uses
 Wi-Fi: `walt_vpn_wifi_start` loads the driver (`modprobe brcmfmac`),
 starts `wpa_supplicant` with the SSID and WPA key of the EEPROM
-(`WALT_VPN_WIFI_SSID`, `WALT_VPN_WIFI_PSK`, in hexadecimal), then
-`udhcpc`. Both keep running after the switch to the OS, so they run in
-the mini rootfs in RAM shared with the ssh client of the tunnel
-(`/run/walt-vpn-rootfs`, see `walt-vpn-tools`), and `udhcpc` renews the
-lease (a renewal keeping the same address does not
-reconfigure `wlan0`). The OS must not reconfigure `wlan0` (on OpenWrt,
-the default wifi-iface of `/etc/config/wireless` is disabled). Over
-Wi-Fi, the SD card is never emptied: the image to boot must also have
-the feature `wifi-boot`, otherwise the node keeps the card and retries
-later.
+(`WALT_VPN_WIFI_SSID`, `WALT_VPN_WIFI_PSK`, in hexadecimal), then the
+DHCP client (see below). The OS must not reconfigure `wlan0` (on
+OpenWrt, the default wifi-iface of `/etc/config/wireless` is disabled).
 
-Images supporting it declare `wifi-boot` in `walt.vpn.features`
-(currently `rpi64-openwrt`; its initramfs includes `wpa_supplicant`, the
-brcmfmac modules and the firmware of the Wi-Fi chip, see
-`base/rpi64/openwrt/initramfs/make-initramfs.sh`).
+Over Wi-Fi, the SD card is never emptied: the image to boot must also
+have the feature `wifi-boot`, otherwise the node keeps the card and
+retries later.
+
+The DHCP lease of the physical link (ethernet or Wi-Fi) of a VPN node
+outside the WalT network must be renewed while the node runs:
+`walt_vpn_dhcp_start` starts `udhcpc`, which keeps running (a renewal
+keeping the same address does not reconfigure the interface). Like
+`wpa_supplicant`, it keeps running after the switch to the OS, so both
+run in the mini rootfs in RAM shared with the ssh client of the tunnel
+(`/run/walt-vpn-rootfs`, see `walt-vpn-tools`). Over ethernet, the
+initramfs first makes a one-shot DHCP request (to detect whether the
+node is in the WalT network), then starts `walt_vpn_dhcp_start`,
+requesting the same address, before establishing the tunnel
+(`rpi64-openwrt` only for now).
+
+Images supporting the VPN over Wi-Fi declare `wifi-boot` in
+`walt.vpn.features` (currently `rpi64-openwrt`; its initramfs includes
+`wpa_supplicant`, the brcmfmac modules and the firmware of the Wi-Fi
+chip, see `base/rpi64/openwrt/initramfs/make-initramfs.sh`).
 
 ## Kernel of `rpi64-debian` on the Raspberry Pi 5
 

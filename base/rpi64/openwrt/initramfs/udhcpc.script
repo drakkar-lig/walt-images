@@ -4,9 +4,10 @@
 # in /run/net-<interface>.conf, with the same variable names as the
 # "ipconfig" tool of debian's initramfs (the VPN scripts of overlay
 # rpi5-vpn expect them).
-# Over Wi-Fi, udhcpc keeps running to renew the lease (see walt-vpn-tools):
-# a renewal keeping the same address does not reconfigure the interface,
-# which would disturb the VPN tunnel.
+# On the physical link of VPN nodes outside the WalT network (ethernet or
+# Wi-Fi), udhcpc keeps running to renew the lease (see walt_vpn_dhcp_start
+# in walt-vpn-tools): a renewal keeping the same address does not
+# reconfigure the interface, which would disturb the VPN tunnel.
 
 case "$1" in
     deconfig)

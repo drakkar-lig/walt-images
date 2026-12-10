@@ -109,13 +109,39 @@ walt_vpn_rootfs_setup() {
     "$(realpath "$(which busybox)")" --install -s $WALT_VPN_ROOTFS/usr/bin/
 }
 
+# usage: walt_vpn_dhcp_start <interface> <udhcpc-script> [<ip>]
+# Configure the interface of the physical link of a VPN node (ethernet
+# or Wi-Fi) with the DHCP client of busybox (udhcpc), run from the mini
+# rootfs: it keeps running to renew the lease, also after the switch to
+# the OS. With <ip>, request this address (given by a previous request).
+# The script given must save the lease parameters in
+# /run/net-<interface>.conf (the file is copied to the /run of the
+# initramfs). Note: udhcpc deconfigures the interface when it starts, so
+# this must be done before the tunnel is established.
+walt_vpn_dhcp_start() {
+    walt_vpn_rootfs_setup
+    walt_vpn_copy_binary ip
+    cp "$2" $WALT_VPN_ROOTFS/etc/udhcpc.script
+    rm -f $WALT_VPN_ROOTFS/run/net-$1.conf
+    # udhcpc goes to the background once it obtains a lease
+    for i in $(seq 10)
+    do
+        chroot $WALT_VPN_ROOTFS udhcpc -i $1 -s /etc/udhcpc.script -n \
+            -t 10 -T 2 -O hostname -O domain ${3:+-r $3} \
+            >/dev/null 2>&1 && break
+    done
+    [ -e $WALT_VPN_ROOTFS/run/net-$1.conf ] || {
+        echo "WalT VPN: DHCP failed on $1." >&2
+        return 1
+    }
+    cp $WALT_VPN_ROOTFS/run/net-$1.conf /run/
+}
+
 WALT_VPN_WIFI_DEV="wlan0"
 
 # usage: walt_vpn_wifi_start <udhcpc-script>
-# Connect to the Wi-Fi network of the EEPROM config, and obtain an IP
-# address with the DHCP client of busybox (udhcpc), which keeps running
-# to renew the lease. The script given must save the lease parameters in
-# /run/net-wlan0.conf (the file is copied to the /run of the initramfs).
+# Connect to the Wi-Fi network of the EEPROM config, then configure wlan0
+# with walt_vpn_dhcp_start.
 walt_vpn_wifi_start() {
     rootfs="$WALT_VPN_ROOTFS"
     dev="$WALT_VPN_WIFI_DEV"
@@ -137,9 +163,7 @@ walt_vpn_wifi_start() {
         return 1
     }
     walt_vpn_rootfs_setup
-    walt_vpn_copy_binary ip
     walt_vpn_copy_binary wpa_supplicant
-    cp "$1" $rootfs/etc/udhcpc.script
     # SSID and WPA key in hexadecimal (the passphrase is not stored on
     # the node); scan_ssid=1 allows hidden networks
     cat > $rootfs/etc/wpa_supplicant.conf << EOF
@@ -162,17 +186,7 @@ EOF
         echo "WalT VPN: could not connect to the Wi-Fi network." >&2
         return 1
     }
-    # udhcpc goes to the background once it obtains a lease
-    for i in $(seq 10)
-    do
-        chroot $rootfs udhcpc -i $dev -s /etc/udhcpc.script -n \
-            -t 10 -T 2 -O hostname -O domain >/dev/null 2>&1 && break
-    done
-    [ -e $rootfs/run/net-$dev.conf ] || {
-        echo "WalT VPN: DHCP failed on $dev." >&2
-        return 1
-    }
-    cp $rootfs/run/net-$dev.conf /run/
+    walt_vpn_dhcp_start $dev "$1"
 }
 
 # SD card cache of boot.img and boot.sig (see the WalT documentation,
