@@ -937,3 +937,99 @@ must also compare `SIGNED_BOOT` and `BOOT_ORDER`).
      tunnel), normal boot of debian and alpine on rpi4b-other. Not yet
      tested: Wi-Fi boot of debian and alpine (needs an EEPROM reflash
      with `vpn.link=wifi` and the honshu access point).
+   - Wi-Fi boot of debian and alpine tested live on 2026-12-10 (HTTP
+     boot, copy to the card over Wi-Fi, boot from the card, change of
+     image through the card): OK after three fixes (to squash into the
+     debian/alpine commit): debian's initramfs exports
+     `MODPROBE_OPTIONS=-qb`, so `modprobe brcmfmac` silently applied our
+     blacklist (now unset for this call); `walt_vpn_copy_binary`
+     rewrote `libc.so.6` of the RAM rootfs in place while
+     `wpa_supplicant` mapped it (SIGBUS, Wi-Fi lost 1s after DHCP: files
+     already there are no longer copied); alpine waited ~40s in
+     `nlplug-findfs` because cfg80211, without `regulatory.db`, emits
+     crda uevents for ~30s (package `wireless-regdb` added, also on
+     debian; this also affected ethernet boots). The client now prints
+     ssh's errors when the tunnel ends too quickly. Two loops needed
+     the SD card to be removed by hand (a broken initramfs on the card).
+   - Decided on 2026-12-10, to do next: rename `wifi.ssid`/`wifi.psk`
+     to `vpn.wifi.ssid`/`vpn.wifi.psk`; opt-in node setting
+     `vpn.wifi.fallback=ethernet` (default `none`): when booting from
+     the card over Wi-Fi, rename the boot files before the network
+     setup and restore them on success, so that any failure leads to
+     an HTTP boot over ethernet (never automatic: a cable without a
+     working network would leave a real Wi-Fi node unbootable); keep
+     the value name `ethernet`; re-run `walt-vpn-auto-enroll` through a
+     `walt-net-service` request (that script is installed by the
+     server), so that changing a `vpn.*` setting needs one reboot
+     instead of two.
+
+
+## 22. Raspberry Pi Compute Module 5 (CM5) nodes, with the VPN
+
+Goal: the FeniX project (https://fenix.imag.fr/) plans to use CM5 modules
+on its own base board as WalT nodes, instead of Raspberry Pi 5 boards;
+the VPN boot is essential. We have CM5 dev kits (CM5 + IO board) for the
+tests. State: plan only (2026-12-10), from the docs (not yet checked on
+the hardware).
+
+### Facts from the documentation (to verify on the dev kit)
+
+- Same SoC (bcm2712) and bootloader family as the Pi 5 (`firmware-2712`
+  EEPROM images, 2MB SPI flash, `/dev/spidev10.0`, blconfig nvmem alias
+  in the shared dtsi): HTTP boot, signed boot and our EEPROM variables
+  should work the same; no report found of HTTP/signed boot on a CM5.
+  The rpi-eeprom-update service is disabled by default on CM5 (flashrom
+  from Linux should still work); recovery is `rpiboot -d recovery5`
+  (jumper nRPI_BOOT + USB-C), not the SD recovery archive. A base board
+  must not pull EEPROM_nWP low (write protection). POWER_OFF_ON_HALT
+  defaults to 1 on CM5.
+- Linux model "Raspberry Pi Compute Module 5" (or "... 5 Lite"),
+  compatible `raspberrypi,5-compute-module`, revision type 0x18 (0x1a
+  for Lite). Device trees `bcm2712-rpi-cm5-cm5io.dtb`,
+  `bcm2712-rpi-cm5l-cm5io.dtb` (and `-cm4io`), chosen by the firmware;
+  a custom base board would use the cm5io one plus overlays, or
+  `device_tree=`.
+- Storage: eMMC variants boot from the eMMC (same controller as the Pi 5
+  SD card, so probably `mmcblk0`; BOOT_ORDER code 1 = SD or eMMC); the
+  IO board SD slot only works with a CM5 Lite.
+- Ethernet: RP1 macb as on the Pi 5, PHY on the module. Wi-Fi (wireless
+  variants): brcmfmac, firmware
+  `brcmfmac43455-sdio.raspberrypi,5-compute-module.*`; internal antenna
+  by default, `dtparam=ant2` for the external one.
+- Power: the IO board has no PoE circuit (needs a PoE+ HAT+); USB-C
+  otherwise. Our PoE power-cycle of nodes needs that HAT.
+
+### Steps
+
+1. **Dev kit discovery** (needs the hardware, and the user to wire it):
+   capture the DHCP request of the bootloader (option 97: "RPi5"
+   prefix as on the Pi 5? anything distinguishing a CM5?), boot
+   rpi64-debian by TFTP, read `/proc/device-tree/model`, the revision,
+   `mmcblk*`, the Wi-Fi firmware used, check flashrom on spidev10.0.
+2. **Node model**: if DHCP cannot tell a CM5 from a Pi 5, keep the
+   model `rpi-5-b` for CM5 nodes (same images, boot files, server code:
+   `dhcpd.py` `_detect_type_and_model`, `vpn.py` and the `vpn-nodes`
+   settings mask use `rpi-5-b`); otherwise add a model (e.g. `rpi-cm5`)
+   everywhere `rpi-5-b` appears (server, image labels
+   `walt.node.models`, env.py of walt-images, walt-node-boot).
+3. **Model checks in scripts**: `check_rpi5` of `walt-vpn-tools` and of
+   the server's `walt-vpn-auto-enroll` match `^Raspberry Pi 5`: accept
+   the CM5 (better: test the `brcm,bcm2712` compatible). The v10
+   enrollment script embedded in images stays unchanged (so CM5 needs
+   a v11 server).
+4. **Boot files**: check that each image ships the cm5 dtbs in
+   `/boot/rpi-5-b` and `boot.img` (debian raspi-firmware, alpine
+   linux-rpi, openwrt bcm2712 has them, chirpstack); walt-node-boot TFTP
+   files (`tftp-static/copied_files` lists `bcm2712-rpi-5-b.dtb`) and
+   the u-boot of the TFTP boot path (built for the Pi 5).
+5. **Wi-Fi**: add the `raspberrypi,5-compute-module` firmware files
+   (alpine copy in `customize.sh`, openwrt `WIFI_FILES`; the debian hook
+   glob already matches); antenna choice (node setting later, if the
+   base board needs the external antenna).
+6. **SD cache on eMMC**: `WALT_VPN_SD_DEV` (`/dev/mmcblk0p1`) should
+   still match; the FAT partition with the marker file must be written
+   to the eMMC once (rpiboot mass-storage gadget, or from a running OS:
+   to document in `vpn-boot.md`).
+7. **EEPROM recovery and enrollment docs** for CM5 (rpiboot instead of
+   the SD recovery archive), then live tests: TFTP boot, enrollment,
+   VPN over ethernet, Wi-Fi, SD/eMMC cache.
