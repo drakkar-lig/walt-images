@@ -925,3 +925,15 @@ must also compare `SIGNED_BOOT` and `BOOT_ORDER`).
      (`walt_vpn_dhcp_start`, `udhcpc -r` on ethernet); renewals tested
      live on both links. Debian/Alpine use `ipconfig`/their own tools:
      same issue, to fix with their Wi-Fi support.
+   - rpi64-debian and rpi64-alpine (2026-12-10, walt-images commit "rpi5
+     VPN: common initramfs network setup, Wi-Fi on debian and alpine"):
+     the VPN network setup of the three initramfs is now common
+     (`walt-vpn-tools`), each image provides a small `walt-vpn-os`.
+     Both images get Wi-Fi (label `wifi-boot`) and the lease renewal.
+     Alpine gotcha: mkinitfs drops firmware files the modules do not
+     declare, so the Pi 5 files go to `/usr/share/walt-vpn/firmware`
+     (kernel parameter `firmware_class.path`). Tested live: ethernet VPN
+     boot of openwrt, debian, alpine on rpi5b-vpn (persistent udhcpc,
+     tunnel), normal boot of debian and alpine on rpi4b-other. Not yet
+     tested: Wi-Fi boot of debian and alpine (needs an EEPROM reflash
+     with `vpn.link=wifi` and the honshu access point).
