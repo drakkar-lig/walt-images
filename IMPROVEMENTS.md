@@ -911,3 +911,15 @@ must also compare `SIGNED_BOOT` and `BOOT_ORDER`).
      yet). To test with a real access point: association, DHCP, VPN,
      lease renewal, and that OpenWrt's netifd/wpad does not disturb
      `wlan0` (it sets an empty config on phy0 at boot).
+   - Live test on 2026-12-10 (access point on honshu, `walt-vpn-test`):
+     OK. HTTP boot then copy to the card over Wi-Fi, then boot from the
+     card over Wi-Fi; tunnel over `wlan0`; netifd/wpad leaves `wlan0`
+     alone; lease renewals keep the tunnel (2-minute leases). Bug found
+     and fixed: brcmfmac waited 60s for the firmware sysfs fallback in
+     the initramfs (node looped until the SD card was removed).
+   - Open (pre-existing): over ethernet, a VPN node behind a foreign
+     network never renews its DHCP lease (one-shot `udhcpc -q`).
+     Proposed: one persistent DHCP client in the shared RAM rootfs for
+     both links (`walt_vpn_dhcp_start`, `udhcpc -r` on ethernet); waiting
+     for the user's decision. Debian/Alpine use `ipconfig`/their own
+     tools: same issue.
