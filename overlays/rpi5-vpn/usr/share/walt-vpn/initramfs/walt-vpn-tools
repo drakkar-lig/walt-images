@@ -62,6 +62,12 @@ get_vpn_link() {
     echo "${link:-ethernet}"
 }
 
+# true with the node setting vpn.fallback=ethernet (see
+# walt_vpn_wifi_link and walt_vpn_sd_fallback_arm)
+walt_vpn_fallback() {
+    [ "$(read_eeprom_variable WALT_VPN_FALLBACK)" = "ethernet" ]
+}
+
 mini_ldd() {
     # note: we use option --list of the dynamic loader, instead of
     # running the binary with LD_TRACE_LOADED_OBJECTS=1: glibc ignores
@@ -252,6 +258,78 @@ walt_vpn_http_get() {
     fi
 }
 
+# mount the card on $WALT_VPN_SD_MNT; return code 1 if there is no card,
+# or if it could not be mounted
+walt_vpn_sd_mount() {
+    # load the drivers if they are modules (debian, alpine), and give
+    # the SD card driver a few seconds to detect the card
+    if command -v modprobe >/dev/null
+    then
+        modprobe -q -a sdhci-brcmstb mmc_block vfat nls_cp437 \
+            nls_iso8859-1 2>/dev/null
+    fi
+    for i in 1 2 3 4 5
+    do
+        [ -b "$WALT_VPN_SD_DEV" ] && break
+        sleep 1
+    done
+    [ -b "$WALT_VPN_SD_DEV" ] || return 1
+    mkdir -p "$WALT_VPN_SD_MNT"
+    if ! mount -t vfat "$WALT_VPN_SD_DEV" "$WALT_VPN_SD_MNT"
+    then
+        echo "WalT VPN: could not mount the SD card." >&2
+        return 1
+    fi
+}
+
+# true if the ethernet cable is connected (carrier of eth0), after a few
+# seconds for the driver and the link negotiation; eth0 is left down
+walt_vpn_eth_carrier() {
+    dev=eth0
+    carrier=0
+    for i in $(seq 10)
+    do
+        if [ -e /sys/class/net/$dev ]
+        then
+            ip link set up dev $dev
+            carrier="$(cat /sys/class/net/$dev/carrier 2>/dev/null)"
+            [ "$carrier" = 1 ] && break
+        fi
+        sleep 1
+    done
+    [ ! -e /sys/class/net/$dev ] || ip link set down dev $dev
+    [ "$carrier" = 1 ]
+}
+
+# With vpn.fallback=ethernet, when booted from the card, and if the
+# ethernet cable is connected: rename boot.sig until the VPN is set up
+# (walt_vpn_sd_cache_update renames it back). If this boot fails
+# meanwhile, whatever the cause (Wi-Fi settings, broken initramfs on the
+# card...), the firmware ignores the card at the next boot and HTTP-boots
+# over ethernet (then walt_vpn_wifi_link selects ethernet). Without the
+# cable, the fallback is skipped: the setting may have been forgotten on
+# a deployed node, which could then no longer boot after a failure.
+walt_vpn_sd_fallback_arm() {
+    walt_vpn_fallback || return 0
+    [ "$(get_boot_source)" = "00000001" ] || return 0
+    if ! walt_vpn_eth_carrier
+    then
+        echo "WalT VPN: vpn.fallback=ethernet ignored, no" \
+             "ethernet link." >&2
+        return 0
+    fi
+    walt_vpn_sd_mount || return 0
+    if [ -e "$WALT_VPN_SD_MNT/$WALT_VPN_SD_MARKER" ] &&
+       [ -e "$WALT_VPN_SD_MNT/boot.sig" ]
+    then
+        echo "WalT VPN: vpn.fallback=ethernet: next boot over" \
+             "ethernet, unless the VPN gets set up." >&2
+        mv "$WALT_VPN_SD_MNT/boot.sig" "$WALT_VPN_SD_MNT/boot.sig.fallback"
+    fi
+    umount "$WALT_VPN_SD_MNT"
+    sync
+}
+
 # usage: walt_vpn_sd_cache_supported <url> <sha256>
 # check that the image the server currently serves, whose boot.img has
 # the given sha256, has the VPN feature sd-cache, i.e., its initramfs
@@ -306,6 +384,8 @@ walt_vpn_sd_cache_retry_later() {
 # return code 2 means the node should reboot
 walt_vpn_sd_cache_update() {
     [ -e "$WALT_VPN_SD_MARKER" ] || return 0
+    # the VPN is set up (see walt_vpn_sd_fallback_arm)
+    [ ! -e boot.sig.fallback ] || mv boot.sig.fallback boot.sig
     url="http://$1/$(read_eeprom_variable HTTP_PATH)"
     rm -f boot.img.new boot.sig.new
     if ! walt_vpn_http_get "$url/boot.sig" boot.sig.new
@@ -392,25 +472,7 @@ walt_vpn_sd_cache() {
         00000007) boot_source="http" ;;
         *)        return 0 ;;
     esac
-    # load the drivers if they are modules (debian, alpine), and give
-    # the SD card driver a few seconds to detect the card
-    if command -v modprobe >/dev/null
-    then
-        modprobe -q -a sdhci-brcmstb mmc_block vfat nls_cp437 \
-            nls_iso8859-1 2>/dev/null
-    fi
-    for i in 1 2 3 4 5
-    do
-        [ -b "$WALT_VPN_SD_DEV" ] && break
-        sleep 1
-    done
-    [ -b "$WALT_VPN_SD_DEV" ] || return 0
-    mkdir -p "$WALT_VPN_SD_MNT"
-    if ! mount -t vfat "$WALT_VPN_SD_DEV" "$WALT_VPN_SD_MNT"
-    then
-        echo "WalT VPN: could not mount the SD card." >&2
-        return 0
-    fi
+    walt_vpn_sd_mount || return 0
     ( cd "$WALT_VPN_SD_MNT" && walt_vpn_sd_cache_update "$1" "$boot_source" )
     rc=$?
     umount "$WALT_VPN_SD_MNT"
@@ -439,14 +501,24 @@ walt_vpn_failure() {
 }
 
 # true if the node is a VPN node connected over Wi-Fi (node setting
-# vpn.link=wifi): it does not use ethernet
+# vpn.link=wifi): it does not use ethernet. With vpn.fallback=ethernet,
+# after an HTTP boot (so ethernet works, and the boot from the card failed
+# or the card is empty), the node uses ethernet.
 walt_vpn_wifi_link() {
-    walt_vpn_enabled && [ "$(get_vpn_link)" = "wifi" ]
+    walt_vpn_enabled && [ "$(get_vpn_link)" = "wifi" ] || return 1
+    if walt_vpn_fallback && [ "$(get_boot_source)" = "00000007" ]
+    then
+        walt_os_log "WalT VPN: HTTP boot and vpn.fallback=ethernet," \
+                    "using ethernet."
+        return 1
+    fi
 }
 
 # configure wlan0 (on failure, reboot to retry), and load the lease
 # parameters
 walt_vpn_wifi_setup() {
+    walt_vpn_sd_fallback_arm 2>&1 |
+        while read line; do walt_os_log "$line"; done
     walt_os_log "network setup (Wi-Fi, DHCP)."
     # (not piped to walt_os_log: the daemons it starts could keep the pipe
     # open)

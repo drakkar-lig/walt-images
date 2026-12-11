@@ -136,6 +136,14 @@ Over Wi-Fi, the SD card is never emptied: the image to boot must also
 have the feature `wifi-boot`, otherwise the node keeps the card and
 retries later.
 
+With `WALT_VPN_FALLBACK=ethernet` (node setting
+`vpn.fallback=ethernet`, for tests with the ethernet cable
+connected), `walt_vpn_sd_fallback_arm` renames `boot.sig` of the card
+before the Wi-Fi setup, if `eth0` has a carrier (cable connected), and
+`walt_vpn_sd_cache_update` renames it back once the VPN is set up: if
+the boot fails meanwhile, the next boot is an HTTP boot over ethernet,
+and after an HTTP boot, `walt_vpn_wifi_link` selects ethernet.
+
 The DHCP lease of the physical link (ethernet or Wi-Fi) of a VPN node
 outside the WalT network must be renewed while the node runs:
 `walt_vpn_dhcp_start` starts `udhcpc`, which keeps running (a renewal
