@@ -962,6 +962,32 @@ must also compare `SIGNED_BOOT` and `BOOT_ORDER`).
      `walt-net-service` request (that script is installed by the
      server), so that changing a `vpn.*` setting needs one reboot
      instead of two.
+   - Done on 2026-12-11 (not pushed): renames to `vpn.wifi.ssid` and
+     `vpn.wifi.psk`; opt-in fallback, finally named `vpn.fallback=ethernet`
+     (EEPROM `WALT_VPN_FALLBACK`), armed only if eth0 has a carrier (else
+     the console says the setting is ignored); `VPN_UPDATE` request of
+     `walt-net-service` (one reboot after a `vpn.*` change). VPN features
+     now also checked by `walt image clone`, `walt image build` (restores
+     the previous image when refused; also checks node models now) and
+     `walt advanced set-free-nodes-image`. Tested live: no-op update,
+     switch to Wi-Fi, wrong SSID then fallback and remote fix, debian
+     and alpine over Wi-Fi, no-cable case (USB-C power).
+   - Still to do for Wi-Fi:
+     - images rebuilt with the `vpn.fallback` rename on 2026-12-11;
+       cloned: rpi64-chirpstack, rpi64-openwrt, rpi64-alpine. rpi64-debian
+       was cloned as `rpi64-debian-new` only (rpi5b-vpn was running it):
+       clone it as `rpi64-debian` too;
+     - chirpstack over Wi-Fi on rpi5b-vpn (`walt node boot rpi5b-vpn
+       rpi64-chirpstack`): netifd must leave `wlan0` alone (radio0
+       disabled by `99_walt_disable_ap` when wlan0 is up, uncommitted in
+       walt-images with `LABEL walt.vpn.features=sd-cache,wifi-boot` in
+       its Dockerfile), lease renewal, fallback arming; then commit and
+       list chirpstack in the README of wifi-boot images;
+     - the default rpi-5-b image on ibiza has no `walt.vpn.features`
+       label: `walt node release` of a Wi-Fi node is refused until the
+       default images include these features;
+     - at the end, restore rpi5b-vpn: `vpn.link=ethernet`,
+       `vpn.fallback=none`, image rpi64-openwrt, PoE power.
 
 
 ## 22. Raspberry Pi Compute Module 5 (CM5) nodes, with the VPN
@@ -1058,3 +1084,81 @@ verifiable by the server). A switch through a trusted server-owned image
 would reduce this, at the cost of much complexity. The simple option, if
 ever needed: an institutional account dedicated to devices, configured
 by the platform admin like the PSK.
+
+
+## 24. RPi5 VPN nodes: boot over a cellular network (4G/5G)
+
+Discussed and first tests on 2026-12-11. Naming decided: `vpn.link=cellular`
+(4G and 5G use the same code), image VPN feature `cellular-boot`. Hats
+available: Waveshare SIM7600E-H and SIM7600X (SIMCom), SB Components
+PiTalk 4G (Quectel EG25-G). The SIM used for the first tests is the
+user's phone SIM (low data limit: never download boot.img over cellular
+until a dedicated SIM is available; PIN given in `ibiza:/tmp/pin.txt`,
+never print or record it).
+
+### Findings
+
+- Power: powered by PoE, the Pi 5 limits its USB ports to 600 mA
+  (`usb_max_current_enable=0`); the modem then resets at each
+  transmission burst (PIN entry, registration, dial), with over-current
+  messages in dmesg. With the official 27 W USB-C supply the limit is
+  1.6 A and everything is stable. For PoE nodes: `usb_max_current_enable=1`
+  in `config.txt` (if the PoE HAT can deliver it), or power the hat
+  directly (GPIO 5V or a separate supply).
+- SIM7600E-H (USB 1e0e:9001, QMI mode, factory setting): AT port
+  `ttyUSB2` (or `ttyUSB3`), `wwan0` (qmi_wwan). Working method, AT only:
+  PIN, `AT$QCRMCALL=1,1`, address from `AT+CGPADDR=1`, raw IP on wwan0
+  (`/sys/class/net/wwan0/qmi/raw_ip`), address /32 and default route on
+  wwan0. HTTP check of walt-milo.liglab.fr OK (Free, LTE). RNDIS mode
+  (`AT+CUSBPIDSWITCH=9011,1,1`, usb0) fails to dial with this SIM (`NO
+  CARRIER`, even with proper power): stay in QMI mode. Setting the APN
+  `free` made the network reject the LTE attach (fallback to Orange 3G):
+  keep the empty APN of context 1. The SIM needs its PIN after each
+  modem start (store it in the EEPROM, or disable it on the SIM).
+- ibiza is not reachable from the internet (lab setup): use
+  walt-milo.liglab.fr (production, HTTP entrypoint check
+  `/walt-vpn/server` returns `milo.imag.fr`) for reachability tests.
+- PiTalk 4G (schematic in sbcshop/Pitalk_4G_HAT_Hardware): the module
+  is powered from the header 5V; its USB-C port carries USB data (to a
+  Pi USB-A port with a cable) and can power the board, but its CC pins
+  are not connected, so C-to-C cables give no power (use A-to-C). PWRKEY
+  is driven by header pin 16 (GPIO23, active high through a transistor),
+  RESET by pin 18 (GPIO24); serial on pins 8/10 (1.8 V module lines,
+  no answer from the Pi). `pinctrl set 23 op dh; sleep 1; pinctrl set
+  23 op dl` starts the modem: USB 2c7c:0125 after ~15 s, `ttyUSB2` = AT,
+  `wwan0`, `AT+QCFG="usbnet"` = 0 (QMI), firmware EG25GGBR07A08M2G. A
+  press while the modem runs turns it off: check USB before pulsing.
+  The physical button did not start it (unknown why).
+- PiTalk last state: SIM unlocked, but no signal at all (`AT+CSQ` 99,99,
+  "No Service"): check that the antenna is on the main (GSM SMA)
+  connector. Its `AT+CGPADDR` output is quoted and dual-stack
+  (`"0.0.0.0,0.0..."`, context 1 is `IPV4V6`): the test script must
+  parse it (and should stop when the dial fails).
+
+### Tests to do when the user is back
+
+1. PiTalk: antenna on the main connector, registration, then the AT
+   dial test (`AT$QCRMCALL=1,1` supported on Quectel?), HTTP check of
+   walt-milo only.
+2. Stacking: the PiTalk on the Pi header with the Waveshare hat (or the
+   reverse): header pins used by each (PiTalk: 8, 10, 15, 16, 18, 5V;
+   Waveshare: UART 8/10 when jumper 18 is on B, its PWRKEY pin), USB
+   enumeration of both, which modem the initramfs picks.
+3. SIM7600X (second Waveshare hat): same test as the SIM7600E-H.
+4. Power: modem behaviour on PoE with `usb_max_current_enable=1` (and
+   whether the PoE HAT supports it), or with the hat powered directly.
+5. A modem reset during the boot (USB disconnect): the initramfs must
+   wait for it and re-enter the PIN.
+6. With a dedicated SIM later: full cellular boot (boot.img download
+   time), lease of the tunnel over wwan0, data used per boot.
+
+### Implementation plan (initramfs, after the tests)
+
+Settings `vpn.link=cellular`, `vpn.cellular.apn` (empty by default),
+`vpn.cellular.pin` (EEPROM, readable by users booting the node, like the
+Wi-Fi key). Initramfs: drivers `option` and `qmi_wwan`; per-vendor table
+(USB id, AT port, power-on method: none for Waveshare with jumper 19 on
+PWR-3V3, GPIO23 pulse for the PiTalk), PIN, dial, address with
+`AT+CGPADDR`, DNS with `AT+CGCONTRDP`, raw IP on wwan0. No qmicli, no
+DHCP client needed.
+
