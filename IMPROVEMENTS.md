@@ -1033,3 +1033,28 @@ the hardware).
 7. **EEPROM recovery and enrollment docs** for CM5 (rpiboot instead of
    the SD recovery archive), then live tests: TFTP boot, enrollment,
    VPN over ethernet, Wi-Fi, SD/eMMC cache.
+
+## 23. VPN over eduroam (WPA2-Enterprise): not planned
+
+Discussed on 2026-12-11; the user decided not to do it (for now).
+Eduroam uses 802.1X (EAP-PEAP/MSCHAPv2 or EAP-TTLS/PAP): identity,
+anonymous identity, password, CA certificate and server name of the
+institution. Technically close to the PSK support (settings
+`vpn.wifi.eap.*`, EEPROM variables, wpa_supplicant with EAP/TLS in the
+initramfs, probably `wpad-mbedtls` instead of `wpad-basic-*` on OpenWrt,
+CA certificate on the SD card, `tls_disable_time_checks=1` since the
+clock is wrong in the initramfs without RTC battery; tests possible with
+the internal EAP server of hostapd on honshu).
+
+The blocker is the credentials: an eduroam account is personal, and any
+user booting an image on the node can read the EEPROM. Idea of the user:
+keep the credentials in the walt client config of each user, write them
+to the node when it boots an image of this user, erase them otherwise.
+Limits: a node on eduroam could only boot images of users having
+credentials (otherwise it is lost); the switch goes through the OS and
+then the initramfs (from the SD card) of the previous user's image,
+which may capture the new credentials or skip the erase (user code, not
+verifiable by the server). A switch through a trusted server-owned image
+would reduce this, at the cost of much complexity. The simple option, if
+ever needed: an institutional account dedicated to devices, configured
+by the platform admin like the PSK.
