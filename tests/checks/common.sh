@@ -52,6 +52,23 @@ SMOKE_NETFS="$(smoke_mounts | \
     awk '$3 ~ /^(nfs|nfs4|nbfs|fuse\.nbfs)$/ { print $1 " on " $2 " (" $3 ")"; exit }')"
 check "network root filesystem" "[ -n '$SMOKE_NETFS' ] && echo '$SMOKE_NETFS'"
 
+# if the image and the server share an nbfs feature, the server ran the
+# activation script of the image (see /etc/walt/image.spec), and the
+# node must use nbfs: NFS would mean this script failed.
+smoke_nbfs_feature() {
+    [ -f /etc/walt/image.spec ] && [ -f /etc/walt/server.spec ] || return 1
+    for feature in $(grep -o '"nbfs-[0-9]*"' /etc/walt/image.spec)
+    do
+        grep -q "$feature" /etc/walt/server.spec && return 0
+    done
+    return 1
+}
+if smoke_nbfs_feature
+then
+    check "nbfs activated (feature of the image and server)" \
+        "echo '$SMOKE_NETFS' | grep -q nbfs && echo '$SMOKE_NETFS'"
+fi
+
 # images with the nbfs kernel client (DKMS sources) must use it on nbfs
 if ls -d /usr/src/nbfs-* >/dev/null 2>&1 && echo "$SMOKE_NETFS" | grep -q nbfs
 then
