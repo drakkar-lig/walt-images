@@ -50,6 +50,27 @@ def get_rpi_boot_builder():
     return image
 
 
+def get_image_id(image):
+    res = subprocess.run(
+            ["docker", "image", "inspect", "--format", "{{.Id}}", image],
+            capture_output=True, text=True)
+    return res.stdout.strip() if res.returncode == 0 else None
+
+
+def remove_previous_build(previous_id):
+    """Remove the previous build of an image if no tag references it
+       anymore (docker would keep it as a '<none>:<none>' image)."""
+    if previous_id is None:
+        return
+    res = subprocess.run(
+            ["docker", "image", "inspect", "--format", "{{len .RepoTags}}",
+             previous_id], capture_output=True, text=True)
+    if res.returncode != 0 or res.stdout.strip() != "0":
+        return  # unchanged by the build, or still tagged
+    if run(f"docker rmi {previous_id}").returncode != 0:
+        print(f"Warning: could not remove the previous build {previous_id}.")
+
+
 def get_descriptor_of_image(image_name):
     """Return the build descriptor ('<os>.<model>' or 'featured.<name>')
        of an image of this repository, or None."""
@@ -135,10 +156,12 @@ if image_descriptor[0] == 'featured':
     build_args = f'--build-arg SRC_DIR="{src_dir}"'
     build_args += get_build_args(dockerfile)
     pull_external_images(dockerfile, build_args)
+    previous_id = get_image_id(f"waltplatform/{name}:latest")
     run(f'nice docker build {build_args} \
         -f {dockerfile} \
         --tag=waltplatform/{name}:latest .',
         check=True)
+    remove_previous_build(previous_id)
 else:
     os_type, model_type = image_descriptor
     os_version = env.OS_VERSIONS[os_type]
@@ -155,6 +178,7 @@ else:
     pull_external_images(dockerfile, build_args)
 
     # docker build
+    previous_id = get_image_id(f"waltplatform/{model_type}-{os_type}:latest")
     run(f'nice docker build {build_args} \
             -f {dockerfile} \
             --tag=waltplatform/{model_type}-{os_type}:latest .',
@@ -164,3 +188,4 @@ else:
     subprocess.run(f'docker tag waltplatform/{model_type}-{os_type}:latest \
             waltplatform/{model_type}-{os_type}:{os_version}',
             check=True, shell=True)
+    remove_previous_build(previous_id)
