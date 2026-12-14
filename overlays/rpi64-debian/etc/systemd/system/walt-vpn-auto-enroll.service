@@ -2,7 +2,7 @@
 Description=Auto enroll walt vpn nodes on first boot
 After=multi-user.target
 # This should not run in "walt image shell"
-ConditionVirtualization=no
+ConditionVirtualization=!container
 
 [Service]
 ExecStart=/bin/walt-vpn-auto-enroll
