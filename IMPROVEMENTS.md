@@ -1156,3 +1156,24 @@ PWR-3V3, GPIO23 pulse for the PiTalk), PIN, dial, address with
 `AT+CGPADDR`, DNS with `AT+CGCONTRDP`, raw IP on wwan0. No qmicli, no
 DHCP client needed.
 
+
+## 25. walt server: failures of image feature scripts go unnoticed
+
+**Found on 2026-12-14** (smoke tests of the rebuilt images on ibiza):
+pc-x86-64-alpine, pc-x86-32-alpine and rpi64-alpine nodes booted over
+NFS, not nbfs. On a Debian trixie server, systemd starts
+walt-server-daemon with `PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin`.
+Alpine keeps the busybox applets in `/bin`, so `activate-nbfs.sh` failed
+with `ln: not found` in the image chroot. Debian images were not
+affected, since their `/bin` is a symlink to `/usr/bin`.
+
+**Done in walt-images** (commit "pc: activate nbfs when the server's PATH
+lacks /bin", and the same fix in the rpi64-alpine script): the scripts
+set their own PATH. The smoke tests now check that a node whose image
+and server share an nbfs feature uses nbfs.
+
+**Done in walt-python-packages** (commit "server: run image feature
+scripts with /bin in PATH, report failures", on v11-fixes): the server
+runs these scripts with a standard PATH, and reports a failure as an
+error with the stderr of the script (the image is still mounted, without
+the feature). The fix of the images is still needed for older servers.
