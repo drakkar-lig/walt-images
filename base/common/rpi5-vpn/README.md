@@ -130,7 +130,9 @@ Wi-Fi: `walt_vpn_wifi_start` loads the driver (`modprobe brcmfmac`),
 starts `wpa_supplicant` with the SSID and WPA key of the EEPROM
 (`WALT_VPN_WIFI_SSID`, `WALT_VPN_WIFI_PSK`, in hexadecimal), then the
 DHCP client (see below). The OS must not reconfigure `wlan0` (on
-OpenWrt, the default wifi-iface of `/etc/config/wireless` is disabled).
+OpenWrt, the default wifi-iface of `/etc/config/wireless` is disabled;
+`rpi64-chirpstack`, which enables its own Wi-Fi access point, disables
+the radio when `wlan0` is already up).
 
 Over Wi-Fi, the SD card is never emptied: the image to boot must also
 have the feature `wifi-boot`, otherwise the node keeps the card and
@@ -157,10 +159,10 @@ debian), which tells whether the node is in the WalT network; outside,
 address, before establishing the tunnel.
 
 Images supporting the VPN over Wi-Fi declare `wifi-boot` in
-`walt.vpn.features` (`rpi64-debian`, `rpi64-openwrt`, `rpi64-alpine`):
-their initramfs includes `wpa_supplicant`, the brcmfmac modules, the
-firmware of the Wi-Fi chip and the regulatory database
-(`regulatory.db`; see `hooks/walt` of overlay `debian`,
+`walt.vpn.features` (`rpi64-debian`, `rpi64-openwrt`, `rpi64-alpine`,
+`rpi64-chirpstack`): their initramfs includes `wpa_supplicant`, the
+brcmfmac modules, the firmware of the Wi-Fi chip and the regulatory
+database (`regulatory.db`; see `hooks/walt` of overlay `debian`,
 `base/rpi64/openwrt/initramfs/make-initramfs.sh`, and the mkinitfs
 features in `customize.sh` of overlay `alpine`). On debian, the
 initramfs blocks the automatic loading of the driver, so that the

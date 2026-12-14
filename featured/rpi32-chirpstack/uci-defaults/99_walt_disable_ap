@@ -14,4 +14,14 @@ then
     uci set wireless.default_radio0.disabled='1'
     uci commit wireless
 fi
+# WalT: Raspberry Pi 5 VPN nodes connected over Wi-Fi (rpi64-chirpstack,
+# see base/common/rpi5-vpn/README.md): wlan0 was configured by the
+# initramfs, and the OS must not reconfigure it. Chirpstack enables the
+# radio (see above): disable it, so that netifd leaves the Wi-Fi chip
+# alone. (Before netifd starts, only the initramfs can have set wlan0 up.)
+if [ "$(cat /sys/class/net/wlan0/operstate 2>/dev/null)" = "up" ]
+then
+    uci set wireless.radio0.disabled='1'
+    uci commit wireless
+fi
 exit 0
