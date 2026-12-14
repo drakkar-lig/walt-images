@@ -972,22 +972,16 @@ must also compare `SIGNED_BOOT` and `BOOT_ORDER`).
      `walt advanced set-free-nodes-image`. Tested live: no-op update,
      switch to Wi-Fi, wrong SSID then fallback and remote fix, debian
      and alpine over Wi-Fi, no-cable case (USB-C power).
+   - Done on 2026-12-14: rpi64-debian cloned under its real name and
+     booted over Wi-Fi; rpi64-chirpstack booted over Wi-Fi on rpi5b-vpn
+     (netifd leaves `wlan0` alone: radio0 disabled by
+     `99_walt_disable_ap`; fallback armed; second boot from the SD cache
+     OK), committed with the feature `wifi-boot`; rpi5b-vpn restored
+     (`vpn.link=ethernet`, `vpn.fallback=none`, rpi64-openwrt, PoE).
    - Still to do for Wi-Fi:
-     - images rebuilt with the `vpn.fallback` rename on 2026-12-11;
-       cloned: rpi64-chirpstack, rpi64-openwrt, rpi64-alpine. rpi64-debian
-       was cloned as `rpi64-debian-new` only (rpi5b-vpn was running it):
-       clone it as `rpi64-debian` too;
-     - chirpstack over Wi-Fi on rpi5b-vpn (`walt node boot rpi5b-vpn
-       rpi64-chirpstack`): netifd must leave `wlan0` alone (radio0
-       disabled by `99_walt_disable_ap` when wlan0 is up, uncommitted in
-       walt-images with `LABEL walt.vpn.features=sd-cache,wifi-boot` in
-       its Dockerfile), lease renewal, fallback arming; then commit and
-       list chirpstack in the README of wifi-boot images;
      - the default rpi-5-b image on ibiza has no `walt.vpn.features`
        label: `walt node release` of a Wi-Fi node is refused until the
-       default images include these features;
-     - at the end, restore rpi5b-vpn: `vpn.link=ethernet`,
-       `vpn.fallback=none`, image rpi64-openwrt, PoE power.
+       default images include these features.
 
 
 ## 22. Raspberry Pi Compute Module 5 (CM5) nodes, with the VPN
