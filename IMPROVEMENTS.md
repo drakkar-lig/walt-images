@@ -1177,3 +1177,42 @@ scripts with /bin in PATH, report failures", on v11-fixes): the server
 runs these scripts with a standard PATH, and reports a failure as an
 error with the stderr of the script (the image is still mounted, without
 the feature). The fix of the images is still needed for older servers.
+
+## 26. rpi32-serial-monitor: hangs at the first boot after the image mount (rpi2b)
+
+**Found on 2026-12-14**, cause found on 2026-12-15 with the serial
+console of rpi2b (ibiza:/dev/ttyUSB0). Files: ibiza
+/root/claude-work/rpi2b-serial-monitor-debug/ (serial logs, NFS capture
+of a failed boot).
+
+- Symptom: on rpi2b, the first boot of the new rpi32-serial-monitor image
+  after the server mounts it reaches graphical.target having started
+  almost nothing (no udevd, networking, ssh, walt-logs, getty), so the
+  node never reports "booted" and gets hard-rebooted, which then works.
+  6 failures out of 6 with a cold mount.
+- Cause: the server exports the image mount (overlayfs with
+  nfs_export=on). When knfsd encodes the file handle of a directory that
+  only exists in a lower layer, overlayfs copies it up (with its
+  ancestors) into the upper layer. This happens while the node lists the
+  directories: at 10:04:59, during the boot, ~70 directories including
+  /usr/lib/systemd/system got copied up. Their ctime changes during the
+  listing, and the NFS client of the node (kernel 6.18) gets a truncated
+  listing: with systemd.log_level=debug, systemd found 87 of the 275
+  units of /usr/lib/systemd/system and 6 of the 32 entries of
+  /etc/systemd/system, although the NFS replies were complete. Missing
+  from its path cache, multi-user.target.wants and sysinit.target.wants
+  are ignored.
+- Reads on the server do not trigger the copy-ups (ls -l on the mount);
+  an NFS mount on the server does (the "warm" boots that worked), and so
+  does name_to_handle_at() on each directory of the mount: 4204
+  directories, 834 copied up in 0.17 s. With this done right after the
+  mount, rpi2b booted at the first try 2 times out of 2.
+- Mount options do not help while the overlay has an upper layer
+  (tested: redirect_dir=nofollow, xino=on, ro overlay, ro bind mount;
+  metacopy is incompatible with nfs_export). Only an overlay without
+  upper layer never copies up, but node-rw mounts need one.
+- Fix (walt-python-packages, commit "server: encode dir file handles
+  right after nfs_export mounts", in v11 at tag future-v11, pushed on
+  2026-12-15): after each mount with nfs_export=on (image_mount,
+  node_rw_mount), encode the file handle of every directory. rpi2b boots
+  at the first try (3 times out of 3).
