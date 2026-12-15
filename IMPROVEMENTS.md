@@ -1216,3 +1216,28 @@ of a failed boot).
   2026-12-15): after each mount with nfs_export=on (image_mount,
   node_rw_mount), encode the file handle of every directory. rpi2b boots
   at the first try (3 times out of 3).
+
+## 27. rpi32-alpine does not boot on the Raspberry Pi 3B+
+
+**Found on 2026-12-14** (smoke tests), fixed on 2026-12-15 (commit "alpine:
+wait for the network link before mounting the root").
+
+- u-boot loaded the FIT image, then the node rebooted in a loop. With the
+  serial console: the initramfs ran `mount -t nfs ...` right after setting
+  the static IP address (`ip=` given by u-boot), and the mount failed
+  ("Host is unreachable"): the gigabit chip of the 3B+ (lan78xx) gets its
+  link about 10 s later. Alpine's init still printed "Mounting root: ok.",
+  then switch_root failed on the empty /sysroot ("Kernel panic ...
+  Attempted to kill init!", reboot after 15 s). rpi64-alpine was not
+  affected: with `ip=dhcp`, udhcpc waits for the link. Neither was the
+  rpi2b (100 Mbit/s chip, link ready in time).
+- Fix: `mount.walt` waits for the carrier of the interface (at most 30 s)
+  after a static IP configuration. Tested: rpi3bp boots at the first try.
+- Serial console of a 3B+ (ibiza:/dev/ttyUSB0 while connected to rpi3bp):
+  with the default `enable_uart=1`, the mini UART output is garbled at
+  115200 baud. In the image's `config.txt`, `dtoverlay=disable-bt` gives a
+  readable console (PL011 UART) for the firmware, u-boot and the kernel
+  (the kernel gets the firmware's device tree: `u-boot:preserve_dtb`).
+  To see the initramfs messages, `console=serial0,115200` must come last
+  in `cmdline.txt` (`/dev/console` is the last `console=`; it is `tty1` by
+  default).
