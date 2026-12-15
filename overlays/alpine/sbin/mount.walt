@@ -20,6 +20,26 @@ ip_choose_if() {
         [ -e "$x" ] && echo ${x##*/} && return
 }
 
+# wait until the link of a network device is up (udhcpc does this for
+# us with ip=dhcp, but not a static configuration): the gigabit chip of
+# the Raspberry Pi 3B+ takes about 10 seconds, and mounting the root
+# filesystem before fails with "Host is unreachable".
+wait_carrier() {
+        local device="$1"
+        local i=0
+        while [ "$(cat /sys/class/net/$device/carrier 2>/dev/null)" != 1 ]
+        do
+                if [ $i -eq 0 ]; then
+                        echo "Waiting for the link of $device"
+                elif [ $i -ge 300 ]; then
+                        echo "WARNING: no link on $device after 30s"
+                        return
+                fi
+                sleep 0.1
+                i=$((i + 1))
+        done
+}
+
 # if "ip=dhcp" is specified on the command line, we obtain an IP address
 # using udhcpc. we do this now and not by enabling kernel-mode DHCP because
 # kernel-model DHCP appears to require that network drivers be built into
@@ -83,6 +103,7 @@ configure_ip() {
                 if ifconfig "$device" "$client_ip" netmask "$netmask"; then
                         [ -z "$gw_ip" ] || ip route add 0.0.0.0/0 via "$gw_ip" dev "$device"
                 fi
+                wait_carrier "$device"
         fi
 
         # Never executes if variables are empty
